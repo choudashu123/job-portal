@@ -1,0 +1,13 @@
+[project]
+name = "jobportal-import-worker"
+version = "0.1.0"
+description = "Standalone VPS ATS & schema.org JobPosting import worker (PRD v2.1)"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+db = ["psycopg[binary]>=3.2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

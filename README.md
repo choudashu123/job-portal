@@ -1,0 +1,36 @@
+# India Job Portal (PRD v2.1 + Phase 1a Implementation)
+
+Clean, solo-operator-ready build matching the patched [PRD.md](./PRD.md) (`v2.1`).
+
+## What's Inside
+
+- **`PRD.md`** — Patched v2.1 specification fixing all v2.0 blockers (configurable GST state/owner, proof-of-control verification, pending team join requests, multi-bucket ledger `grant_id` FK, versioned entitlements, DPDP Rule 6/7, NFRs, unit economics, GTM, Phase 1a/1b split).
+- **`supabase/migrations/` & `supabase/rollbacks/`** — 4 hardened Postgres migrations + exact `.down.sql` rollbacks (RLS enabled on every `public` table, `private` schema `SECURITY DEFINER` helpers, multi-bucket FIFO `consume_credits_tx`, atomic `<=16`-char GST FY invoice series, `UNIQUE(job_id, seeker_id)` + `jd_snapshot`, `FOR UPDATE` locks).
+- **`src/`** — Next.js 15 App Router + TypeScript + Tailwind v4 web app with:
+  - Seeker discovery, filters, city alias normalization, safe `/out/[jobId]` attribution redirect, `JobPosting` JSON-LD **only** for native employer-posted jobs (`noindex, follow` on external ATS listings), native apply with knockout screening Qs + JD snapshot, scam reporting (`<dialog closedby="any">`), daily alerts, DPDP data export/erasure.
+  - Employer dashboard, proof-of-control verification, pending team join requests, job posting with automated fake-job risk score, applicant pipeline with **server-side** Free-tier masking (first **20** visible, contacts stripped from JSON), Razorpay Orders checkout (Phase 1a credit packs: ₹499 / ₹1,299 / ₹3,999 + 18% GST), GST PDF invoices (`pdf-lib`), Phase 1b preview.
+  - Solo-operator Admin console (risk-sorted moderation queue, proof-of-control guardrail test, ATS import source toggles).
+- **`worker/`** — Standalone Python VPS ATS import engine (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Keka, `schema.org/JobPosting`, SSRF DNS/IP blocker, strict India filter rejecting Indiana/Pakistan, DPDP PII cleaner, dedupe precedence, Recruitee unauthenticated disabled ahead of 10 Feb 2027 deadline).
+
+## Quick Start (Local Preview Mode)
+
+```bash
+pnpm install
+pnpm test
+pnpm typecheck
+pnpm dev
+```
+
+Without Supabase/Razorpay env vars, the app runs in **clearly labeled local preview mode** with seeded demo jobs (including 23 applicants on the Free internship post so you can verify #21–#23 locking and contact masking immediately).
+
+## Connect Supabase & Razorpay
+
+1. Copy `.env.example` to `.env.local` and set your legal entity, `BILLING_STATE_CODE` (`10` Bihar, `29` Karnataka, etc.), Supabase keys (`ap-south-1` Mumbai), Razorpay keys, Resend keys (split `mail.` vs `alerts.` subdomains), and `ADMIN_EMAILS`.
+2. Apply migrations in order (`0001` → `0004`) via Supabase CLI or SQL Editor (**never apply to production without explicit review/backup**).
+3. Run the Python import worker tests and dry-run:
+
+```bash
+cd worker
+python3 -m unittest discover -s tests -v
+python3 -m importer.cli --seed seeds/sample_sources.json --dry-run
+```

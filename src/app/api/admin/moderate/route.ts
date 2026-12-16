@@ -1,0 +1,54 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getSessionContext } from "@/lib/auth";
+import { moderateJob, verifyCompanyAdmin } from "@/lib/repository";
+
+const moderateSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("job"),
+    id: z.string().min(1),
+    action: z.enum(["approve", "reject"]),
+    reason: z.string().max(300).optional(),
+  }),
+  z.object({
+    kind: z.literal("company"),
+    id: z.string().min(1),
+    decision: z.enum(["verified", "rejected"]),
+    approvedMethods: z.array(
+      z.enum([
+        "work_email_domain",
+        "dns_txt",
+        "meta_tag",
+        "gst_otp",
+        "penny_drop",
+        "gstin_record",
+        "cin_record",
+        "udyam_record",
+        "linkedin_url",
+        "agency_consent_pdf",
+        "manual_call",
+      ])
+    ),
+  }),
+]);
+
+export async function POST(req: Request) {
+  const session = await getSessionContext();
+  if (!session.isAdmin) {
+    return NextResponse.json({ error: "Admin access required." }, { status: 403 });
+  }
+  const parsed = moderateSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid moderation action." }, { status: 400 });
+  }
+
+  if (parsed.data.kind === "job") {
+    const job = await moderateJob(parsed.data.id, parsed.data.action, parsed.data.reason);
+    if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
+    return NextResponse.json({ job });
+  }
+
+  const res = await verifyCompanyAdmin(parsed.data.id, parsed.data.decision, parsed.data.approvedMethods);
+  if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
+  return NextResponse.json(res);
+}

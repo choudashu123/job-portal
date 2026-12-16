@@ -1,0 +1,21 @@
+[
+  {
+    "source_type": "greenhouse",
+    "company_name": "Example Greenhouse Co",
+    "board_token": "example-token",
+    "active": false,
+    "notes": "Replace with verified Indian hiring boards. Only ~6% of global ATS boards list India roles."
+  },
+  {
+    "source_type": "ashby",
+    "company_name": "Example Ashby Co",
+    "board_token": "example-ashby",
+    "active": false
+  },
+  {
+    "source_type": "smartrecruiters",
+    "company_name": "Example SmartRecruiters Co",
+    "board_token": "example-sr",
+    "active": false
+  }
+]

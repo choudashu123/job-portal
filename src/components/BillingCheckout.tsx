@@ -1,0 +1,197 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Check, Lock, Sparkles } from "lucide-react";
+import { PHASE_1A_CREDIT_PACKS } from "@/lib/pricing";
+import { INDIAN_STATES, formatInrFromPaise } from "@/lib/gst";
+
+export function BillingCheckout({
+  sellerStateCode,
+  defaultBuyerName,
+  defaultGstin,
+  defaultStateCode,
+}: {
+  sellerStateCode: string;
+  defaultBuyerName: string;
+  defaultGstin: string;
+  defaultStateCode: string;
+}) {
+  const router = useRouter();
+  const [packCode, setPackCode] = useState("credit_3_v1");
+  const [buyerName, setBuyerName] = useState(defaultBuyerName);
+  const [buyerGstin, setBuyerGstin] = useState(defaultGstin);
+  const [buyerStateCode, setBuyerStateCode] = useState(defaultStateCode || sellerStateCode);
+  const [buyerAddress, setBuyerAddress] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const selected = PHASE_1A_CREDIT_PACKS.find((p) => p.code === packCode) ?? PHASE_1A_CREDIT_PACKS[0];
+  const isIntra = buyerStateCode === sellerStateCode;
+  const gstPaise = Math.round(selected.amountPaise * 0.18);
+  const totalPaise = selected.amountPaise + gstPaise;
+
+  async function handleCheckout(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setFeedback(null);
+    const res = await fetch("/api/billing/order", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        packCode,
+        buyerName,
+        buyerGstin: buyerGstin || null,
+        buyerStateCode,
+        buyerAddress,
+      }),
+    });
+    const data = await res.json();
+    setLoading(false);
+    if (!res.ok) {
+      setFeedback({ ok: false, text: data.error || "Order failed." });
+      return;
+    }
+    if (data.mode === "demo") {
+      setFeedback({
+        ok: true,
+        text: `Demo order complete: +${data.creditsAdded} credits granted and GST invoice ${data.invoice.invoice_number} issued.`,
+      });
+      router.refresh();
+    } else {
+      setFeedback({
+        ok: true,
+        text: `Razorpay order ${data.razorpayOrderId} created. Credits activate after verified webhook.`,
+      });
+    }
+  }
+
+  return (
+    <form onSubmit={handleCheckout} className="surface-card p-6 sm:p-7 space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {PHASE_1A_CREDIT_PACKS.map((pack) => {
+          const active = packCode === pack.code;
+          return (
+            <label
+              key={pack.code}
+              className={`rounded-2xl border p-5 cursor-pointer flex flex-col justify-between transition ${
+                active
+                  ? "border-[#0f4c81] bg-blue-50/50 ring-2 ring-[#0f4c81]/15 shadow-sm"
+                  : "border-slate-200 bg-white hover:border-slate-300"
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-sm text-slate-900">{pack.name}</span>
+                  {pack.badge && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                      <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                      {pack.badge}
+                    </span>
+                  )}
+                </div>
+                <p className="text-3xl font-extrabold text-slate-900 mt-3 tabular-nums tracking-tight">
+                  {formatInrFromPaise(pack.amountPaise)}
+                </p>
+                <p className="text-xs text-slate-500 mt-1 tabular-nums">+18% GST · ₹{pack.perJobInr}/job</p>
+                <ul className="mt-4 space-y-1.5 text-xs text-slate-600">
+                  <li className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    {pack.credits} credit{pack.credits === 1 ? "" : "s"} ({pack.validityDays}d validity)
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    Up to 3 cities · 30d live/job
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    Unlimited applicants &amp; contacts
+                  </li>
+                </ul>
+              </div>
+              <div className="mt-4 pt-3 border-t border-slate-200/70 flex items-center text-xs font-semibold text-slate-800">
+                <input
+                  type="radio"
+                  name="packCode"
+                  value={pack.code}
+                  checked={active}
+                  onChange={() => setPackCode(pack.code)}
+                  className="mr-2 accent-[#0f4c81]"
+                />
+                {active ? "Selected" : "Choose pack"}
+              </div>
+            </label>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label htmlFor="bill-name" className="block text-xs font-semibold text-slate-700 mb-1">Legal billing name</label>
+          <input id="bill-name" required value={buyerName} onChange={(e) => setBuyerName(e.target.value)} className="field-input" />
+        </div>
+        <div>
+          <label htmlFor="bill-gstin" className="block text-xs font-semibold text-slate-700 mb-1">GSTIN (optional, for B2B ITC)</label>
+          <span className="block text-[11px] text-slate-500 mb-1">15-character GSTIN, e.g. 29AABCK1234F1Z5</span>
+          <input id="bill-gstin" value={buyerGstin} onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())} className="field-input font-mono text-xs" placeholder="Optional" />
+        </div>
+        <div>
+          <label htmlFor="bill-state" className="block text-xs font-semibold text-slate-700 mb-1">Place of supply (state)</label>
+          <select id="bill-state" value={buyerStateCode} onChange={(e) => setBuyerStateCode(e.target.value)} className="field-input">
+            {Object.entries(INDIAN_STATES).map(([code, name]) => (
+              <option key={code} value={code}>
+                {name} ({code})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="bill-addr" className="block text-xs font-semibold text-slate-700 mb-1">Billing address</label>
+          <input id="bill-addr" value={buyerAddress} onChange={(e) => setBuyerAddress(e.target.value)} className="field-input" placeholder="City, State, PIN" />
+        </div>
+      </div>
+
+      <div className="rounded-xl bg-slate-50 border border-slate-200/90 p-5 text-sm space-y-2 tabular-nums">
+        <div className="flex justify-between">
+          <span className="text-slate-600">{selected.name} (ex-GST)</span>
+          <span className="font-semibold text-slate-900">{formatInrFromPaise(selected.amountPaise)}</span>
+        </div>
+        {isIntra ? (
+          <>
+            <div className="flex justify-between text-xs text-slate-600">
+              <span>CGST (9% · intra-state)</span>
+              <span>{formatInrFromPaise(Math.floor(gstPaise / 2))}</span>
+            </div>
+            <div className="flex justify-between text-xs text-slate-600">
+              <span>SGST (9% · intra-state)</span>
+              <span>{formatInrFromPaise(gstPaise - Math.floor(gstPaise / 2))}</span>
+            </div>
+          </>
+        ) : (
+          <div className="flex justify-between text-xs text-slate-600">
+            <span>IGST (18% · inter-state)</span>
+            <span>{formatInrFromPaise(gstPaise)}</span>
+          </div>
+        )}
+        <div className="flex justify-between pt-3 border-t border-slate-200 font-bold text-base text-slate-900">
+          <span>Total payable</span>
+          <span>{formatInrFromPaise(totalPaise)}</span>
+        </div>
+      </div>
+
+      {feedback && (
+        <p className={`text-sm rounded-xl p-3.5 border ${feedback.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>
+          {feedback.text}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button type="submit" disabled={loading} className="btn-primary !px-6 !py-2.5">
+          <Lock className="w-4 h-4" aria-hidden="true" />
+          {loading ? "Processing..." : `Pay ${formatInrFromPaise(totalPaise)} via Razorpay`}
+        </button>
+        <p className="text-xs text-slate-500">One-time order · GST PDF generated after verified webhook</p>
+      </div>
+    </form>
+  );
+}

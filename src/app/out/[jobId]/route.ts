@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { APP_CONFIG } from "@/lib/config";
+import { getJobById, recordExternalClick } from "@/lib/repository";
+import { buildAttributedOutUrl } from "@/lib/url-safety";
+import { slugify } from "@/lib/normalize";
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ jobId: string }> }
+) {
+  const { jobId } = await context.params;
+  const job = await getJobById(jobId);
+
+  if (!job || job.status !== "live" || job.apply_type !== "external" || !job.apply_url) {
+    return NextResponse.json({ error: "External job link not found or expired." }, { status: 404 });
+  }
+
+  // Redirect strictly to validated DB-stored https URL (never accepts ?url= query params!)
+  const safeTarget = buildAttributedOutUrl(job.apply_url, slugify(APP_CONFIG.appName) || "jobportal");
+  if (!safeTarget) {
+    return NextResponse.json({ error: "Blocked unsafe external URL." }, { status: 400 });
+  }
+
+  await recordExternalClick(job.id);
+  return NextResponse.redirect(safeTarget, { status: 302 });
+}
