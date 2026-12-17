@@ -15,7 +15,7 @@ export default function ScamReportPage() {
         <p>To report a specific listing, open the job page and click <strong>&ldquo;Report this job&rdquo;</strong> so our moderation queue captures the exact job ID and evidence.</p>
         <p>For urgent impersonation or takedown requests, email our Grievance Officer at <strong>{APP_CONFIG.grievanceEmail}</strong> (SLA: 48 hours).</p>
         <p>If you already transferred money to a fraudster in India, report immediately at <strong>cybercrime.gov.in</strong> or call <strong>1930</strong>.</p>
-        <Link href="/jobs" className="inline-block pt-2 font-medium text-[#0f4c81] hover:underline">
+        <Link href="/jobs" className="inline-block pt-2 font-bold text-[var(--accent)] hover:underline">
           Browse verified jobs →
         </Link>
       </div>

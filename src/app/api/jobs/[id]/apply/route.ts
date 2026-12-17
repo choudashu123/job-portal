@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
 import { applyToJob } from "@/lib/repository";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 
 const applySchema = z.object({
   seekerName: z.string().min(2).max(100),
@@ -10,6 +11,8 @@ const applySchema = z.object({
   seekerHeadline: z.string().max(140).optional(),
   seekerCity: z.string().max(60).optional().nullable(),
   noticePeriodDays: z.number().int().min(0).max(180).optional().nullable(),
+  resumePath: z.string().max(300).optional().nullable(),
+  turnstileToken: z.string().max(2048).optional().nullable(),
   answers: z.record(z.string(), z.string().max(500)).default({}),
   consentGiven: z.literal(true, {
     errorMap: () => ({ message: "DPDP consent is required to submit your application." }),
@@ -32,6 +35,12 @@ export async function POST(
     return NextResponse.json({ error: "Please sign in to apply." }, { status: 401 });
   }
 
+  const remoteIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  const captcha = await verifyTurnstileToken(parsed.data.turnstileToken, remoteIp);
+  if (!captcha.ok) {
+    return NextResponse.json({ error: captcha.error }, { status: 400 });
+  }
+
   const res = await applyToJob({
     jobId: id,
     seekerId,
@@ -41,6 +50,7 @@ export async function POST(
     seekerHeadline: parsed.data.seekerHeadline,
     seekerCity: parsed.data.seekerCity,
     noticePeriodDays: parsed.data.noticePeriodDays,
+    resumePath: parsed.data.resumePath,
     answers: parsed.data.answers,
   });
 

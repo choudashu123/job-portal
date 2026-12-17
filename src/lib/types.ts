@@ -136,6 +136,7 @@ export interface ApplicationRecord {
   id: string;
   job_id: string;
   job_title?: string;
+  job_slug?: string;
   company_name?: string;
   seeker_id: string;
   seeker_name: string;

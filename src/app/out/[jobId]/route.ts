@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
+import { getSessionContext } from "@/lib/auth";
 import { APP_CONFIG } from "@/lib/config";
+import { slugify } from "@/lib/normalize";
 import { getJobById, recordExternalClick } from "@/lib/repository";
 import { buildAttributedOutUrl } from "@/lib/url-safety";
-import { slugify } from "@/lib/normalize";
 
 export async function GET(
   _req: Request,
@@ -21,6 +22,7 @@ export async function GET(
     return NextResponse.json({ error: "Blocked unsafe external URL." }, { status: 400 });
   }
 
-  await recordExternalClick(job.id);
+  const session = await getSessionContext();
+  await recordExternalClick(job.id, session.isDemoMode ? null : session.userId);
   return NextResponse.redirect(safeTarget, { status: 302 });
 }

@@ -1,11 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
+import { getSupabaseSecretKey, getSupabaseUrl } from "@/lib/config";
 
 /**
- * Server-only privileged Supabase client (service_role). NEVER import into client components.
+ * Server-only privileged Supabase client (secret/service_role). NEVER import into client components.
  */
 export function createSupabaseAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = getSupabaseUrl();
+  const serviceKey = getSupabaseSecretKey();
   if (!url || !serviceKey) return null;
   return createClient(url, serviceKey, {
     auth: {

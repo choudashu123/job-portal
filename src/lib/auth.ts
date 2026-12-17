@@ -1,22 +1,25 @@
 import { isSupabaseConfigured } from "@/lib/config";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export interface SessionContext {
   userId: string | null;
   email: string | null;
+  role: "seeker" | "employer" | "admin" | null;
   isAdmin: boolean;
   isDemoMode: boolean;
 }
 
 /**
- * Resolves current session via Supabase SSR when configured, or returns explicit demo context.
- * Admin privilege comes strictly from ADMIN_EMAILS / DB profile role — never user_metadata.
+ * Resolves current authenticated session via Supabase SSR when configured, or explicit demo context.
+ * Authorization comes strictly from public.profiles.role and ADMIN_EMAILS — never user_metadata.
  */
 export async function getSessionContext(): Promise<SessionContext> {
   if (!isSupabaseConfigured()) {
     return {
       userId: "demo-user",
       email: "demo@example.in",
+      role: "admin",
       isAdmin: true,
       isDemoMode: true,
     };
@@ -24,12 +27,12 @@ export async function getSessionContext(): Promise<SessionContext> {
 
   const supabase = await createSupabaseServerClient();
   if (!supabase) {
-    return { userId: null, email: null, isAdmin: false, isDemoMode: false };
+    return { userId: null, email: null, role: null, isAdmin: false, isDemoMode: false };
   }
 
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) {
-    return { userId: null, email: null, isAdmin: false, isDemoMode: false };
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    return { userId: null, email: null, role: null, isAdmin: false, isDemoMode: false };
   }
 
   const adminEmails = (process.env.ADMIN_EMAILS || "")
@@ -37,19 +40,24 @@ export async function getSessionContext(): Promise<SessionContext> {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  const { data: profile } = await supabase
+  const admin = createSupabaseAdminClient();
+  const db = admin ?? supabase;
+
+  const { data: profile } = await db
     .from("profiles")
     .select("role")
     .eq("id", data.user.id)
     .maybeSingle();
 
+  const dbRole = (profile?.role as SessionContext["role"]) ?? "seeker";
   const isAdmin =
-    profile?.role === "admin" ||
+    dbRole === "admin" ||
     Boolean(data.user.email && adminEmails.includes(data.user.email.toLowerCase()));
 
   return {
     userId: data.user.id,
     email: data.user.email ?? null,
+    role: isAdmin ? "admin" : dbRole,
     isAdmin,
     isDemoMode: false,
   };

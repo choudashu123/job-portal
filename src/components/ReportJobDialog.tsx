@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Flag, X } from "lucide-react";
+import { TurnstileWidget } from "@/components/TurnstileWidget";
 
 export function ReportJobDialog({ jobId, jobTitle }: { jobId: string; jobTitle: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState("fee_scam");
   const [details, setDetails] = useState("");
   const [email, setEmail] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
   const [status, setStatus] = useState<"idle" | "submitting" | "done" | "error">("idle");
   const [message, setMessage] = useState("");
 
@@ -42,7 +44,7 @@ export function ReportJobDialog({ jobId, jobTitle }: { jobId: string; jobTitle: 
     const res = await fetch(`/api/jobs/${jobId}/report`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason, details, reporterEmail: email }),
+      body: JSON.stringify({ reason, details, reporterEmail: email, turnstileToken: captchaToken || null }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -160,6 +162,8 @@ export function ReportJobDialog({ jobId, jobTitle }: { jobId: string; jobTitle: 
                 />
                 <p className="field-error">Enter a valid email address.</p>
               </div>
+
+              <TurnstileWidget onToken={setCaptchaToken} />
 
               {status === "error" && (
                 <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">{message}</p>

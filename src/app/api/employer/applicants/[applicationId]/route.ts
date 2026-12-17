@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getSessionContext } from "@/lib/auth";
 import { updateApplicationStatus } from "@/lib/repository";
 
 const statusSchema = z.object({
@@ -10,12 +11,16 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ applicationId: string }> }
 ) {
+  const session = await getSessionContext();
+  if (!session.userId) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
   const { applicationId } = await context.params;
   const parsed = statusSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid application status." }, { status: 400 });
   }
-  const updated = await updateApplicationStatus(applicationId, parsed.data.status);
-  if (!updated) return NextResponse.json({ error: "Application not found." }, { status: 404 });
+  const updated = await updateApplicationStatus(applicationId, parsed.data.status, session.userId);
+  if (!updated) return NextResponse.json({ error: "Application not found or unauthorized." }, { status: 404 });
   return NextResponse.json({ application: updated });
 }

@@ -1,10 +1,10 @@
 const PALETTES = [
-  "bg-blue-50 text-blue-800 border-blue-200/80",
-  "bg-emerald-50 text-emerald-800 border-emerald-200/80",
-  "bg-indigo-50 text-indigo-800 border-indigo-200/80",
-  "bg-amber-50 text-amber-800 border-amber-200/80",
-  "bg-teal-50 text-teal-800 border-teal-200/80",
-  "bg-slate-100 text-slate-800 border-slate-200",
+  "bg-[#bae6fd] text-[#0b1220]",
+  "bg-[#6ee7b7] text-[#06281e]",
+  "bg-[#fde68a] text-[#1e1b4b]",
+  "bg-[#ddd6fe] text-[#1e1b4b]",
+  "bg-[#fecdd3] text-[#0b1220]",
+  "bg-[#fef08a] text-[#0b1220]",
 ] as const;
 
 export function CompanyAvatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg" }) {
@@ -22,7 +22,7 @@ export function CompanyAvatar({ name, size = "md" }: { name: string; size?: "sm"
   return (
     <span
       aria-hidden="true"
-      className={`shrink-0 inline-flex items-center justify-center font-bold border tracking-tight select-none ${dims} ${tone}`}
+      className={`shrink-0 inline-flex items-center justify-center font-black border-2 border-[#0b1220] shadow-[2px_2px_0_#0b1220] tracking-tight select-none ${dims} ${tone}`}
     >
       {initials}
     </span>

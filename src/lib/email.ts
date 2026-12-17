@@ -6,6 +6,7 @@ export interface EmailPayload {
   html: string;
   stream: "transactional" | "alerts";
   unsubscribeUrl?: string;
+  replyTo?: string;
 }
 
 /**
@@ -18,14 +19,17 @@ export async function sendEmail(payload: EmailPayload): Promise<{ sent: boolean;
   const from =
     payload.stream === "alerts" ? APP_CONFIG.email.alertsFrom : APP_CONFIG.email.transactionalFrom;
 
+  const replyTo = payload.replyTo || APP_CONFIG.email.replyTo;
+
   const headers: Record<string, string> = {};
   if (payload.stream === "alerts" && payload.unsubscribeUrl) {
     headers["List-Unsubscribe"] = `<${payload.unsubscribeUrl}>`;
     headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
   }
 
-  if (!apiKey) {
-    console.info(`[email:dry-run] stream=${payload.stream} from=${from} to=${payload.to} subject=${payload.subject}`);
+  const isSyntheticAddress = /@(?:example\.(?:com|org|net|in)|[^.]+\.invalid)$/i.test(payload.to.trim());
+  if (!apiKey || isSyntheticAddress) {
+    console.info(`[email:dry-run] stream=${payload.stream} from=${from} replyTo=${replyTo} to=${payload.to} subject=${payload.subject}`);
     return { sent: false };
   }
 
@@ -38,6 +42,7 @@ export async function sendEmail(payload: EmailPayload): Promise<{ sent: boolean;
     body: JSON.stringify({
       from,
       to: [payload.to],
+      reply_to: replyTo,
       subject: payload.subject,
       html: payload.html,
       headers,

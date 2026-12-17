@@ -1,12 +1,25 @@
 import { NextResponse } from "next/server";
+import { getSessionContext } from "@/lib/auth";
 import { APP_CONFIG } from "@/lib/config";
+import { eraseSeekerAccount } from "@/lib/repository";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function POST() {
-  // In production with Supabase configured: anonymizes profiles/seeker_profiles, deletes private resume PDFs,
-  // withdraws consents, stops alerts, and retains GST invoices for 8 years (statutory tax exception).
+  const session = await getSessionContext();
+  if (!session.userId) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
+  await eraseSeekerAccount(session.userId);
+
+  if (!session.isDemoMode) {
+    const supabase = await createSupabaseServerClient();
+    await supabase?.auth.signOut();
+  }
+
   return NextResponse.json({
     ok: true,
-    status: "queued",
-    message: `Erasure request logged per DPDP Act 2023. Profile & resumes will be erased; tax records are retained for ${APP_CONFIG.retention.gstRecordsYears} years per GST law.`,
+    status: session.isDemoMode ? "queued" : "erased",
+    message: `Erasure completed per DPDP Act 2023. Profile & resumes erased; GST records are retained for ${APP_CONFIG.retention.gstRecordsYears} years per statutory tax law.`,
   });
 }

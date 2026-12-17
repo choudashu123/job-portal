@@ -6,6 +6,46 @@ import { Check, Lock, Sparkles } from "lucide-react";
 import { PHASE_1A_CREDIT_PACKS } from "@/lib/pricing";
 import { INDIAN_STATES, formatInrFromPaise } from "@/lib/gst";
 
+declare global {
+  interface Window {
+    Razorpay?: new (options: {
+      key: string;
+      amount: number;
+      currency: string;
+      name: string;
+      description: string;
+      order_id: string;
+      prefill?: { name?: string };
+      handler: (response: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => void;
+      modal?: { ondismiss?: () => void };
+    }) => { open: () => void };
+  }
+}
+
+async function loadRazorpayScript(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  if (window.Razorpay) return true;
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>('script[data-rzp="1"]');
+    if (existing) {
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), { once: true });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.dataset.rzp = "1";
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
 export function BillingCheckout({
   sellerStateCode,
   defaultBuyerName,
@@ -47,23 +87,66 @@ export function BillingCheckout({
       }),
     });
     const data = await res.json();
-    setLoading(false);
     if (!res.ok) {
+      setLoading(false);
       setFeedback({ ok: false, text: data.error || "Order failed." });
       return;
     }
+
     if (data.mode === "demo") {
+      setLoading(false);
       setFeedback({
         ok: true,
         text: `Demo order complete: +${data.creditsAdded} credits granted and GST invoice ${data.invoice.invoice_number} issued.`,
       });
       router.refresh();
-    } else {
-      setFeedback({
-        ok: true,
-        text: `Razorpay order ${data.razorpayOrderId} created. Credits activate after verified webhook.`,
-      });
+      return;
     }
+
+    const loaded = await loadRazorpayScript();
+    if (!loaded || !window.Razorpay) {
+      setLoading(false);
+      setFeedback({
+        ok: false,
+        text: `Order ${data.razorpayOrderId} created, but Razorpay Checkout failed to load. Check ad-blockers and retry.`,
+      });
+      return;
+    }
+
+    const rzp = new window.Razorpay({
+      key: data.keyId,
+      amount: data.gst.totalPaise,
+      currency: "INR",
+      name: buyerName,
+      description: `${data.pack.name} (+18% GST)`,
+      order_id: data.razorpayOrderId,
+      prefill: { name: buyerName },
+      handler: async (response) => {
+        const verifyRes = await fetch("/api/billing/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(response),
+        });
+        const verifyData = await verifyRes.json();
+        setLoading(false);
+        if (!verifyRes.ok) {
+          setFeedback({
+            ok: false,
+            text: verifyData.error || verifyData.message || "Payment recorded; awaiting webhook confirmation.",
+          });
+          return;
+        }
+        setFeedback({
+          ok: true,
+          text: `Payment verified! GST Invoice ${verifyData.invoice_number} issued and credits added.`,
+        });
+        router.refresh();
+      },
+      modal: {
+        ondismiss: () => setLoading(false),
+      },
+    });
+    rzp.open();
   }
 
   return (
@@ -74,10 +157,10 @@ export function BillingCheckout({
           return (
             <label
               key={pack.code}
-              className={`rounded-2xl border p-5 cursor-pointer flex flex-col justify-between transition ${
+              className={`rounded-2xl border-2 border-[#0b1220] p-5 cursor-pointer flex flex-col justify-between transition ${
                 active
-                  ? "border-[#0f4c81] bg-blue-50/50 ring-2 ring-[#0f4c81]/15 shadow-sm"
-                  : "border-slate-200 bg-white hover:border-slate-300"
+                  ? "bg-[#fce7f3] shadow-[5px_5px_0_#0b1220] -translate-x-0.5 -translate-y-0.5"
+                  : "bg-white shadow-[3px_3px_0_#0b1220] hover:bg-[#fff5f9]"
               }`}
             >
               <div>
@@ -116,7 +199,7 @@ export function BillingCheckout({
                   value={pack.code}
                   checked={active}
                   onChange={() => setPackCode(pack.code)}
-                  className="mr-2 accent-[#0f4c81]"
+                  className="mr-2 accent-[var(--accent)]"
                 />
                 {active ? "Selected" : "Choose pack"}
               </div>
@@ -180,7 +263,7 @@ export function BillingCheckout({
       </div>
 
       {feedback && (
-        <p className={`text-sm rounded-xl p-3.5 border ${feedback.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>
+        <p role="status" className={`text-sm rounded-xl p-3.5 border ${feedback.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-700"}`}>
           {feedback.text}
         </p>
       )}

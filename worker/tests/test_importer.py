@@ -6,8 +6,10 @@ from importer.adapters import (
     build_source_endpoint,
     parse_ashby,
     parse_greenhouse,
+    parse_keka,
     parse_lever,
     parse_schema_org_html,
+    parse_workable,
 )
 from importer.cleaner import is_demo_or_test_job, sanitize_and_strip_pii
 from importer.dedupe import dedupe_jobs
@@ -96,6 +98,18 @@ class ImporterTests(unittest.TestCase):
             {"jobs": [{"id": "as-1", "title": "Designer", "location": "Hyderabad, India", "descriptionPlain": "Figma", "jobUrl": "https://jobs.ashbyhq.com/acme/as-1"}]},
         )
         self.assertEqual(len(ashby_jobs), 1)
+
+        workable_jobs = parse_workable(
+            "Acme",
+            {"jobs": [{"shortcode": "WK1", "title": "DevOps", "city": "Pune", "country_code": "IN", "description": "<p>Terraform</p>", "url": "https://apply.workable.com/acme/j/WK1"}]},
+        )
+        self.assertEqual(len(workable_jobs), 1)
+
+        keka_jobs = parse_keka(
+            "Acme",
+            {"data": [{"id": "kk-1", "title": "QA Engineer", "location": "Bengaluru", "description": "<p>Pytest</p>", "applyUrl": "https://acme.keka.com/careers/jobdetails/kk-1"}]},
+        )
+        self.assertEqual(len(keka_jobs), 1)
 
 
 if __name__ == "__main__":

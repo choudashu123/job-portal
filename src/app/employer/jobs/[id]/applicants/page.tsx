@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getSessionContext } from "@/lib/auth";
 import { getMaskedApplicantsForJob } from "@/lib/repository";
 import { ApplicantsClient } from "@/components/ApplicantsClient";
 
@@ -10,13 +11,16 @@ export default async function EmployerApplicantsPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const session = await getSessionContext();
+  if (!session.userId) redirect("/login?next=/employer");
+
   const { id } = await params;
-  const data = await getMaskedApplicantsForJob(id);
+  const data = await getMaskedApplicantsForJob(id, session.userId, session.isAdmin);
   if (!data) notFound();
 
   return (
     <div className="space-y-6">
-      <Link href="/employer" className="text-sm text-[#0f4c81] hover:underline">
+      <Link href="/employer" className="text-sm font-semibold text-[var(--accent)] hover:underline">
         ← Back to employer console
       </Link>
       <div>

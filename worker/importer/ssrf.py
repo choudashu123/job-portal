@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 import urllib.error
 import urllib.parse
@@ -18,7 +19,7 @@ BLOCKED_HOSTS = {
 
 MAX_REDIRECTS = 3
 MAX_BYTES = 5 * 1024 * 1024  # 5 MB safety limit
-USER_AGENT = "JobPortalBot/0.1 (+mailto:support@example.in; respects robots.txt)"
+USER_AGENT = f"JobPortalBot/0.1 (+mailto:{os.getenv('SUPPORT_EMAIL', 'support@jobportal.in')}; respects robots.txt)"
 
 
 def is_ip_blocked(ip_str: str) -> bool:

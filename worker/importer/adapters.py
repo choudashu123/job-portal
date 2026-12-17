@@ -146,6 +146,73 @@ def parse_smartrecruiters(company_name: str, payload: dict[str, Any]) -> list[No
     return out
 
 
+def parse_workable(company_name: str, payload: dict[str, Any]) -> list[NormalizedJob]:
+    out: list[NormalizedJob] = []
+    for item in payload.get("jobs", []):
+        city = item.get("city") or ""
+        state = item.get("state") or ""
+        country = item.get("country") or ""
+        loc_raw = ", ".join(filter(None, [city, state, country]))
+        india_loc = match_india_location(loc_raw, country_code=item.get("country_code"))
+        if not india_loc:
+            continue
+        html_desc, text_desc = sanitize_and_strip_pii(item.get("description") or "")
+        title = (item.get("title") or "").strip()
+        apply_url = (item.get("url") or item.get("application_url") or "").strip()
+        if not title or not apply_url or is_demo_or_test_job(title, text_desc):
+            continue
+        validate_public_https_url(apply_url, resolve_dns=False)
+        work_mode = "remote" if item.get("telecommuting") else "onsite"
+        out.append(
+            NormalizedJob(
+                source_type="workable",
+                external_id=str(item.get("shortcode") or item.get("id") or apply_url),
+                company_name=company_name,
+                title=title,
+                description_html=html_desc,
+                description_text=text_desc,
+                apply_url=apply_url,
+                primary_city=india_loc["city"],
+                locations=[india_loc],
+                work_mode=work_mode,
+            )
+        )
+    return out
+
+
+def parse_keka(company_name: str, payload: dict[str, Any] | list[dict[str, Any]]) -> list[NormalizedJob]:
+    items = payload if isinstance(payload, list) else payload.get("data") or payload.get("jobs") or []
+    out: list[NormalizedJob] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        loc_raw = item.get("location") or item.get("jobLocation") or item.get("city") or ""
+        india_loc = match_india_location(str(loc_raw), country_code="IN" if not loc_raw else None)
+        if not india_loc:
+            continue
+        html_desc, text_desc = sanitize_and_strip_pii(item.get("description") or item.get("jobDescription") or "")
+        title = (item.get("title") or item.get("jobTitle") or "").strip()
+        apply_url = (item.get("applyUrl") or item.get("jobUrl") or item.get("url") or "").strip()
+        if not title or not apply_url or is_demo_or_test_job(title, text_desc):
+            continue
+        validate_public_https_url(apply_url, resolve_dns=False)
+        out.append(
+            NormalizedJob(
+                source_type="keka",
+                external_id=str(item.get("id") or item.get("jobId") or apply_url),
+                company_name=company_name,
+                title=title,
+                description_html=html_desc,
+                description_text=text_desc,
+                apply_url=apply_url,
+                primary_city=india_loc["city"],
+                locations=[india_loc],
+                work_mode="remote" if "remote" in str(loc_raw).lower() else "onsite",
+            )
+        )
+    return out
+
+
 def parse_schema_org_html(company_name: str, page_url: str, page_html: str) -> list[NormalizedJob]:
     out: list[NormalizedJob] = []
     for raw_block in JSON_LD_RE.findall(page_html or ""):

@@ -1,44 +1,72 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { BadgeCheck, Clock, Coins, CreditCard, Plus, ShieldAlert, Users } from "lucide-react";
-import { CompanyAvatar } from "@/components/CompanyAvatar";
+import { getSessionContext } from "@/lib/auth";
 import { getEmployerDashboardData } from "@/lib/repository";
+import { CompanyAvatar } from "@/components/CompanyAvatar";
+import { CompanyOnboardingForm } from "@/components/CompanyOnboardingForm";
 import { JoinRequestsClient } from "@/components/JoinRequestsClient";
+import { EmployerComicScene } from "@/components/CartoonMascots";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmployerDashboardPage() {
-  const data = await getEmployerDashboardData();
+  const session = await getSessionContext();
+  if (!session.userId) redirect("/login?next=/employer");
+
+  const data = await getEmployerDashboardData(session.userId);
+
+  if (data.needsOnboarding || !data.company) {
+    return (
+      <div className="space-y-6">
+        {data.pendingMyJoinRequests.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 max-w-2xl">
+            <p className="font-semibold">Pending workspace approval</p>
+            <p className="mt-1 text-xs">
+              Your join request for <strong>{data.pendingMyJoinRequests[0].company?.name || "your company"}</strong> is waiting for approval by an existing owner or admin.
+            </p>
+          </div>
+        )}
+        <CompanyOnboardingForm userEmail={session.email} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
-      <div className="surface-card p-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+      <div className="facet-employer ink-card text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
+        <div aria-hidden="true" className="absolute -left-8 -top-8 w-32 h-32 rotate-45 border-2 border-white/20 pointer-events-none" />
+        <div className="relative z-10 flex items-center gap-4">
+          <EmployerComicScene className="w-24 h-24 hidden sm:block" />
           <CompanyAvatar name={data.company.name} size="lg" />
           <div>
+            <span className="inline-block text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fde047] text-[#0b1220] border-2 border-[#0b1220] shadow-[2px_2px_0_#0b1220] mb-1.5">
+              Employer Instance
+            </span>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">{data.company.name}</h1>
+              <h1 className="text-2xl font-black tracking-tight text-white">{data.company.name}</h1>
               {data.company.verification_status === "verified" ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#bae6fd] text-[#0c4a6e] border-2 border-[#0b1220] px-2.5 py-0.5 text-xs font-extrabold shadow-[2px_2px_0_#0b1220]">
                   <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" />
                   Verified ({data.company.verified_methods.join(", ")})
                 </span>
               ) : (
                 <Link
                   href="/employer/verify"
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold"
+                  className="inline-flex items-center gap-1 rounded-full bg-white text-[#831843] border-2 border-[#0b1220] px-2.5 py-0.5 text-xs font-extrabold shadow-[2px_2px_0_#0b1220]"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
                   Verify company
                 </Link>
               )}
             </div>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm font-medium text-pink-100 mt-1">
               Phase 1a Employer Console · Proof-of-control verified hiring
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="relative z-10 flex flex-wrap gap-2">
           <Link href="/employer/verify" className="btn-secondary">
             Verification
           </Link>
@@ -46,7 +74,7 @@ export default async function EmployerDashboardPage() {
             <CreditCard className="w-4 h-4" aria-hidden="true" />
             Billing &amp; Credits
           </Link>
-          <Link href="/employer/jobs/new" className="btn-primary">
+          <Link href="/employer/jobs/new" className="btn-primary !bg-[#fde047] !text-[#0b1220]">
             <Plus className="w-4 h-4" aria-hidden="true" />
             Post a job
           </Link>
@@ -54,41 +82,50 @@ export default async function EmployerDashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="surface-card p-5 space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-slate-500">Available job credits</p>
-            <span className="w-8 h-8 rounded-lg bg-blue-50 text-[#0f4c81] border border-blue-200/80 flex items-center justify-center">
-              <Coins className="w-4 h-4" aria-hidden="true" />
-            </span>
+        <div className="ink-card overflow-hidden">
+          <div className="h-2 bg-gradient-to-r from-[#be185d] to-[#ec4899] border-b-2 border-[#0b1220]" />
+          <div className="p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">Available job credits</p>
+              <span className="w-8 h-8 rounded-lg bg-[#fce7f3] text-[#9d174d] border-2 border-[#0b1220] flex items-center justify-center">
+                <Coins className="w-4 h-4" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="text-3xl font-black text-[#0b1220] tabular-nums">{data.creditsAvailable}</p>
+            <p className="text-xs text-slate-600">Derived from append-only ledger truth</p>
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 tabular-nums">{data.creditsAvailable}</p>
-          <p className="text-xs text-slate-500">Derived from append-only ledger truth</p>
         </div>
 
-        <div className="surface-card p-5 space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-slate-500">Free post eligibility</p>
-            <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center">
-              <Clock className="w-4 h-4" aria-hidden="true" />
-            </span>
+        <div className="ink-card overflow-hidden">
+          <div className="h-2 bg-gradient-to-r from-[#1d4ed8] to-[#38bdf8] border-b-2 border-[#0b1220]" />
+          <div className="p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">Free post eligibility</p>
+              <span className="w-8 h-8 rounded-lg bg-[#dbeafe] text-[#1d4ed8] border-2 border-[#0b1220] flex items-center justify-center">
+                <Clock className="w-4 h-4" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="text-lg font-black text-[#0b1220]">
+              {data.freeEligibility.eligible ? "Eligible now" : "Active / on cooldown"}
+            </p>
+            <p className="text-xs text-slate-600">
+              {data.freeEligibility.reason || "1 free post per rolling 30 days (1 city, 15d live)"}
+            </p>
           </div>
-          <p className="text-lg font-bold text-slate-900">
-            {data.freeEligibility.eligible ? "Eligible now" : "Active / on cooldown"}
-          </p>
-          <p className="text-xs text-slate-500">
-            {data.freeEligibility.reason || "1 free post per rolling 30 days (1 city, 15d live)"}
-          </p>
         </div>
 
-        <div className="surface-card p-5 space-y-2">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-slate-500">Pending join requests</p>
-            <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center">
-              <Users className="w-4 h-4" aria-hidden="true" />
-            </span>
+        <div className="ink-card overflow-hidden">
+          <div className="h-2 bg-[#fde047] border-b-2 border-[#0b1220]" />
+          <div className="p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-600">Pending join requests</p>
+              <span className="w-8 h-8 rounded-lg bg-[#fef08a] text-[#0b1220] border-2 border-[#0b1220] flex items-center justify-center">
+                <Users className="w-4 h-4" aria-hidden="true" />
+              </span>
+            </div>
+            <p className="text-3xl font-black text-[#0b1220] tabular-nums">{data.joinRequests.length}</p>
+            <p className="text-xs text-slate-600">Same-domain users never auto-join</p>
           </div>
-          <p className="text-3xl font-extrabold text-slate-900 tabular-nums">{data.joinRequests.length}</p>
-          <p className="text-xs text-slate-500">Same-domain users never auto-join</p>
         </div>
       </div>
 
@@ -111,43 +148,51 @@ export default async function EmployerDashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {data.jobs.map((job) => (
-                <tr key={job.id}>
-                  <th>
-                    <Link href={`/jobs/${job.slug}`} className="hover:text-[#0f4c81] hover:underline text-slate-900">
-                      {job.title}
-                    </Link>
-                    <div className="text-xs font-normal text-slate-500 mt-0.5">{job.primary_city} · {job.work_mode}</div>
-                  </th>
-                  <td data-label="Tier">
-                    {job.is_free_post ? (
-                      <span className="text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5">
-                        Free (cap {job.visible_applicants_cap ?? 20})
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5">
-                        Paid credit
-                      </span>
-                    )}
-                  </td>
-                  <td data-label="Status">
-                    <span className="rounded-full bg-blue-50 border border-blue-200 text-[#0f4c81] px-2.5 py-0.5 text-xs font-semibold capitalize">
-                      {job.status}
-                    </span>
-                  </td>
-                  <td data-label="Applicants" className="font-bold tabular-nums text-slate-900">
-                    {data.applicantCounts[job.id] ?? 0}
-                  </td>
-                  <td data-label="Expires" className="text-xs text-slate-600 tabular-nums">
-                    {new Date(job.valid_through).toLocaleDateString("en-IN")}
-                  </td>
-                  <td data-label="Manage">
-                    <Link href={`/employer/jobs/${job.id}/applicants`} className="btn-secondary !py-1.5 !px-3 !text-xs">
-                      Manage applicants
-                    </Link>
+              {data.jobs.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="text-center text-sm text-slate-500 py-8">
+                    No jobs posted yet. Click <strong>Post a job</strong> to publish your first listing.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                data.jobs.map((job) => (
+                  <tr key={job.id}>
+                    <th>
+                      <Link href={`/jobs/${job.slug}`} className="hover:text-[var(--accent)] hover:underline text-slate-900">
+                        {job.title}
+                      </Link>
+                      <div className="text-xs font-normal text-slate-500 mt-0.5">{job.primary_city} · {job.work_mode}</div>
+                    </th>
+                    <td data-label="Tier">
+                      {job.is_free_post ? (
+                        <span className="text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5">
+                          Free (cap {job.visible_applicants_cap ?? 20})
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-0.5">
+                          Paid credit
+                        </span>
+                      )}
+                    </td>
+                    <td data-label="Status">
+                      <span className="rounded-full bg-[var(--accent-soft)] border border-[#0b1220] text-[var(--accent)] px-2.5 py-0.5 text-xs font-bold capitalize">
+                        {job.status}
+                      </span>
+                    </td>
+                    <td data-label="Applicants" className="font-bold tabular-nums text-slate-900">
+                      {data.applicantCounts[job.id] ?? 0}
+                    </td>
+                    <td data-label="Expires" className="text-xs text-slate-600 tabular-nums">
+                      {new Date(job.valid_through).toLocaleDateString("en-IN")}
+                    </td>
+                    <td data-label="Manage">
+                      <Link href={`/employer/jobs/${job.id}/applicants`} className="btn-secondary !py-1.5 !px-3 !text-xs">
+                        Manage applicants
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

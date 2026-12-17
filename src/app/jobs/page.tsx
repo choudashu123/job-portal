@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { RotateCcw, Search } from "lucide-react";
-import { listLiveJobs } from "@/lib/repository";
+import { getSessionContext } from "@/lib/auth";
+import { getSeekerJobStates, listLiveJobs } from "@/lib/repository";
 import { JobCard } from "@/components/JobCard";
+import { SeekerComicScene } from "@/components/CartoonMascots";
 
 export const dynamic = "force-dynamic";
 
@@ -20,30 +22,47 @@ export default async function JobsPage({
 
   const hasFilters = Boolean(q || city || work_mode || employment_type || source !== "all" || posted_within);
 
-  const jobs = await listLiveJobs({
-    q: q || undefined,
-    city: city || undefined,
-    work_mode: work_mode || undefined,
-    employment_type: employment_type || undefined,
-    source,
-    posted_within: posted_within || undefined,
-  });
+  const [jobs, session] = await Promise.all([
+    listLiveJobs({
+      q: q || undefined,
+      city: city || undefined,
+      work_mode: work_mode || undefined,
+      employment_type: employment_type || undefined,
+      source,
+      posted_within: posted_within || undefined,
+    }),
+    getSessionContext(),
+  ]);
+
+  const seekerStates = await getSeekerJobStates(
+    session.userId,
+    jobs.map((j) => j.id)
+  );
+  const savedSet = new Set(seekerStates.savedJobIds);
+  const canSave = session.isDemoMode || Boolean(session.userId);
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Search verified jobs</h1>
-          <p className="text-sm text-slate-600 mt-1 tabular-nums">
-            Showing <strong className="text-slate-900">{jobs.length}</strong> live listing{jobs.length === 1 ? "" : "s"} · ≤30 days old · zero scraped job boards
+      <div className="facet-seeker ink-card text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 relative overflow-hidden">
+        <div aria-hidden="true" className="absolute -right-8 -top-8 w-32 h-32 rotate-45 border-2 border-white/20 pointer-events-none" />
+        <div className="relative z-10 space-y-1.5">
+          <span className="inline-block text-xs font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#fde047] text-[#0b1220] border-2 border-[#0b1220] shadow-[2px_2px_0_#0b1220]">
+            Seeker Instance · ₹0 Forever
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">Search verified jobs</h1>
+          <p className="text-sm font-medium text-sky-100 tabular-nums">
+            Showing <strong className="text-[#fde047]">{jobs.length}</strong> live listing{jobs.length === 1 ? "" : "s"} · ≤30 days old · zero scraped job boards
           </p>
         </div>
-        {hasFilters && (
-          <Link href="/jobs" className="btn-secondary !py-1.5 !px-3 text-xs">
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            Clear filters
-          </Link>
-        )}
+        <div className="relative z-10 flex items-center gap-3">
+          {hasFilters && (
+            <Link href="/jobs" className="btn-secondary !py-1.5 !px-3 text-xs">
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              Clear filters
+            </Link>
+          )}
+          <SeekerComicScene className="w-24 h-24 hidden sm:block" />
+        </div>
       </div>
 
       <form action="/jobs" method="GET" className="surface-card p-4 sm:p-5 space-y-3">
@@ -96,7 +115,13 @@ export default async function JobsPage({
       ) : (
         <div className="space-y-3">
           {jobs.map((job) => (
-            <JobCard key={job.id} job={job} />
+            <JobCard
+              key={job.id}
+              job={job}
+              initialSaved={savedSet.has(job.id)}
+              appliedStatus={seekerStates.applicationsByJobId[job.id]?.status ?? null}
+              canSave={canSave}
+            />
           ))}
         </div>
       )}

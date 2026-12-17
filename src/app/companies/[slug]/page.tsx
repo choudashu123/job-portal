@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Globe } from "lucide-react";
-import { getCompanyBySlug } from "@/lib/repository";
+import { getSessionContext } from "@/lib/auth";
+import { getCompanyBySlug, getSeekerJobStates } from "@/lib/repository";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
 import { JobCard } from "@/components/JobCard";
 
@@ -9,9 +10,15 @@ export const dynamic = "force-dynamic";
 
 export default async function CompanyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const data = await getCompanyBySlug(slug);
+  const [data, session] = await Promise.all([getCompanyBySlug(slug), getSessionContext()]);
   if (!data) notFound();
   const { company, jobs } = data;
+  const seekerStates = await getSeekerJobStates(
+    session.userId,
+    jobs.map((j) => j.id)
+  );
+  const savedSet = new Set(seekerStates.savedJobIds);
+  const canSave = session.isDemoMode || Boolean(session.userId);
 
   return (
     <div className="space-y-6">
@@ -73,7 +80,13 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
       <section className="space-y-3">
         <h2 className="text-xl font-bold text-slate-900 tracking-tight">Open roles at {company.name}</h2>
         {jobs.map((job) => (
-          <JobCard key={job.id} job={job} />
+          <JobCard
+            key={job.id}
+            job={job}
+            initialSaved={savedSet.has(job.id)}
+            appliedStatus={seekerStates.applicationsByJobId[job.id]?.status ?? null}
+            canSave={canSave}
+          />
         ))}
       </section>
     </div>

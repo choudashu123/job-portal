@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ShieldAlert, CheckCircle2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, CreditCard, Plus, ShieldAlert, Users } from "lucide-react";
+
+const DEFAULT_DESCRIPTION = "<p>Describe role responsibilities, tech stack, and interview process.</p>";
 
 export function EmployerJobForm({
   creditsAvailable,
@@ -13,8 +16,9 @@ export function EmployerJobForm({
   freeEligible: boolean;
   freeReason?: string;
 }) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("<p>Describe role responsibilities, tech stack, and interview process.</p>");
+  const [description, setDescription] = useState(DEFAULT_DESCRIPTION);
   const [employmentType, setEmploymentType] = useState("full_time");
   const [workMode, setWorkMode] = useState("hybrid");
   const [citiesRaw, setCitiesRaw] = useState("Bengaluru");
@@ -27,15 +31,52 @@ export function EmployerJobForm({
   const [isFreePost, setIsFreePost] = useState(freeEligible);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [created, setCreated] = useState<{ slug: string; status: string; risk_score: number; risk_reasons: string[] } | null>(null);
+  const [created, setCreated] = useState<{
+    id: string;
+    slug: string;
+    status: string;
+    risk_score: number;
+    risk_reasons: string[];
+  } | null>(null);
 
   const cityList = citiesRaw.split(",").map((c) => c.trim()).filter(Boolean);
   const creditsRequired = isFreePost ? 0 : Math.ceil(Math.max(1, cityList.length) / 3);
+  const parsedMin = salaryMin.trim() ? Number.parseInt(salaryMin, 10) : null;
+  const parsedMax = salaryMax.trim() ? Number.parseInt(salaryMax, 10) : null;
+  const salaryRangeInvalid =
+    parsedMin !== null && parsedMax !== null && !Number.isNaN(parsedMin) && !Number.isNaN(parsedMax) && parsedMax < parsedMin;
+  const missingCredits = !isFreePost && creditsAvailable < creditsRequired;
+
+  function resetFormForNextPost() {
+    setTitle("");
+    setDescription(DEFAULT_DESCRIPTION);
+    setCreated(null);
+    setError("");
+    router.refresh();
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSubmitting(true);
     setError("");
+
+    if (cityList.length === 0) {
+      setError("Enter at least one Indian city or Remote.");
+      return;
+    }
+    if (isFreePost && cityList.length > 1) {
+      setError("Free job posts allow 1 city only. Switch to Paid Job Credit for up to 3 cities.");
+      return;
+    }
+    if (salaryRangeInvalid) {
+      setError("Maximum salary/stipend must be greater than or equal to the minimum.");
+      return;
+    }
+    if (missingCredits) {
+      setError(`Insufficient job credits (need ${creditsRequired}, available ${creditsAvailable}). Buy credits in Billing first.`);
+      return;
+    }
+
+    setSubmitting(true);
     const res = await fetch("/api/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -46,8 +87,8 @@ export function EmployerJobForm({
         workMode,
         cities: cityList,
         currency: "INR",
-        salaryMin: salaryMin ? Number.parseInt(salaryMin, 10) : null,
-        salaryMax: salaryMax ? Number.parseInt(salaryMax, 10) : null,
+        salaryMin: parsedMin,
+        salaryMax: parsedMax,
         salaryPeriod,
         bondDisclosure,
         skills: skillsRaw.split(",").map((s) => s.trim()).filter(Boolean),
@@ -65,29 +106,51 @@ export function EmployerJobForm({
       return;
     }
     setCreated(data.job);
+    router.refresh();
   }
 
   if (created) {
+    const isLive = created.status === "live";
     return (
-      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 space-y-3">
-        <div className="flex items-center gap-2 text-emerald-900 font-semibold">
-          <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-          Job submitted — Status: <span className="uppercase">{created.status}</span> (Risk score: {created.risk_score}/100)
+      <div
+        role="status"
+        className={`rounded-xl border-2 border-[#0b1220] p-6 space-y-4 shadow-[4px_4px_0_#0b1220] ${
+          isLive ? "bg-emerald-50" : "bg-amber-50"
+        }`}
+      >
+        <div className="flex items-center gap-2 text-slate-900 font-bold">
+          <CheckCircle2 className={`w-5 h-5 shrink-0 ${isLive ? "text-emerald-700" : "text-amber-700"}`} aria-hidden="true" />
+          <span>
+            Job submitted — Status: <span className="uppercase">{created.status}</span> (Risk score: {created.risk_score}/100)
+          </span>
         </div>
+        {!isLive && (
+          <p className="text-xs text-amber-900 leading-relaxed">
+            This post is held for moderation review before appearing on the public job board. Verified companies with prior approved jobs go live automatically.
+          </p>
+        )}
         {created.risk_reasons.length > 0 && (
-          <ul className="list-disc ml-5 text-sm text-emerald-900 space-y-1">
+          <ul className="list-disc ml-5 text-sm text-slate-800 space-y-1">
             {created.risk_reasons.map((r) => (
               <li key={r}>{r}</li>
             ))}
           </ul>
         )}
-        <div className="flex gap-3 pt-2 text-sm">
-          {created.status === "live" && (
-            <Link href={`/jobs/${created.slug}`} className="px-4 py-2 rounded-lg bg-[#0f4c81] text-white font-medium">
+        <div className="flex flex-wrap gap-3 pt-2 text-sm">
+          {isLive && (
+            <Link href={`/jobs/${created.slug}`} className="btn-primary">
               View live listing
             </Link>
           )}
-          <Link href="/employer" className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-800">
+          <Link href={`/employer/jobs/${created.id}/applicants`} className="btn-secondary">
+            <Users className="w-4 h-4" aria-hidden="true" />
+            Manage applicants
+          </Link>
+          <button type="button" onClick={resetFormForNextPost} className="btn-secondary">
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Post another job
+          </button>
+          <Link href="/employer" className="btn-secondary">
             Back to dashboard
           </Link>
         </div>
@@ -96,9 +159,9 @@ export function EmployerJobForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+    <form onSubmit={handleSubmit} className="surface-card p-6 space-y-5">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label className={`rounded-lg border p-4 cursor-pointer ${isFreePost ? "border-[#0f4c81] bg-blue-50/50" : "border-slate-200"} ${!freeEligible ? "opacity-60" : ""}`}>
+        <label className={`rounded-xl border-2 p-4 cursor-pointer ${isFreePost ? "border-[#0b1220] bg-[var(--accent-soft)] shadow-[3px_3px_0_#0b1220]" : "border-slate-300 bg-white"} ${!freeEligible ? "opacity-60" : ""}`}>
           <input
             type="radio"
             name="tier"
@@ -112,7 +175,7 @@ export function EmployerJobForm({
           {!freeEligible && freeReason && <p className="text-xs text-amber-700 mt-1">{freeReason}</p>}
         </label>
 
-        <label className={`rounded-lg border p-4 cursor-pointer ${!isFreePost ? "border-[#0f4c81] bg-blue-50/50" : "border-slate-200"}`}>
+        <label className={`rounded-xl border-2 p-4 cursor-pointer ${!isFreePost ? "border-[#0b1220] bg-[var(--accent-soft)] shadow-[3px_3px_0_#0b1220]" : "border-slate-300 bg-white"}`}>
           <input
             type="radio"
             name="tier"
@@ -124,9 +187,20 @@ export function EmployerJobForm({
           <p className="text-xs text-slate-600 mt-1">
             30 days live · 1 credit per 3 cities · Unlimited applicants & visible contacts
           </p>
-          <p className="text-xs font-medium text-[#0f4c81] mt-1">
+          <p className="text-xs font-bold text-[var(--accent)] mt-1">
             Will consume: {creditsRequired} credit{creditsRequired === 1 ? "" : "s"}
           </p>
+          {missingCredits && (
+            <p className="text-xs font-semibold text-red-700 mt-1.5 flex items-center gap-1.5">
+              <CreditCard className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Need {creditsRequired} credit{creditsRequired === 1 ? "" : "s"}.{" "}
+                <Link href="/employer/billing" className="underline font-bold">
+                  Get credits in Billing →
+                </Link>
+              </span>
+            </p>
+          )}
         </label>
       </div>
 
@@ -179,7 +253,21 @@ export function EmployerJobForm({
         </div>
         <div>
           <label htmlFor="sal-max" className="block text-sm font-medium text-slate-800 mb-1">Salary / stipend max (INR)</label>
-          <input id="sal-max" type="number" min={0} value={salaryMax} onChange={(e) => setSalaryMax(e.target.value)} className="field-input" />
+          <input
+            id="sal-max"
+            type="number"
+            min={0}
+            aria-invalid={salaryRangeInvalid ? "true" : undefined}
+            aria-describedby={salaryRangeInvalid ? "sal-range-err" : undefined}
+            value={salaryMax}
+            onChange={(e) => setSalaryMax(e.target.value)}
+            className="field-input"
+          />
+          {salaryRangeInvalid && (
+            <p id="sal-range-err" className="text-xs text-red-700 mt-1">
+              Max salary must be greater than or equal to min salary.
+            </p>
+          )}
         </div>
         <div>
           <label htmlFor="sal-period" className="block text-sm font-medium text-slate-800 mb-1">Period</label>
@@ -207,18 +295,28 @@ export function EmployerJobForm({
       </div>
 
       <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex items-start gap-2 text-xs text-slate-600">
-        <ShieldAlert className="w-4 h-4 text-[#0f4c81] shrink-0 mt-0.5" aria-hidden="true" />
+        <ShieldAlert className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />
         <p>
           <strong>Automated risk gating:</strong> Verified repeat employers with risk score &lt;25 go live automatically. Mentioning registration fees, deposits, Telegram/WhatsApp-only contact, or MLM automatically holds the post for manual review.
         </p>
       </div>
 
-      {error && <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">{error}</p>}
+      {error && (
+        <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 space-y-1.5">
+          <p>{error}</p>
+          {missingCredits && (
+            <Link href="/employer/billing" className="inline-flex items-center gap-1 font-bold text-[var(--accent)] underline">
+              <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+              Buy job credits in Billing →
+            </Link>
+          )}
+        </div>
+      )}
 
       <button
         type="submit"
         disabled={submitting}
-        className="px-6 py-2.5 rounded-lg bg-[#0f4c81] hover:bg-[#0b3a63] text-white font-medium text-sm disabled:opacity-60 cursor-pointer"
+        className="btn-primary !px-6 !py-2.5"
       >
         {submitting ? "Scoring & publishing..." : isFreePost ? "Submit free job post" : `Publish (${creditsRequired} credit${creditsRequired === 1 ? "" : "s"})`}
       </button>

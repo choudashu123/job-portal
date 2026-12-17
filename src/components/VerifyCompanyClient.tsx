@@ -29,7 +29,7 @@ export function VerifyCompanyClient({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
+    <form onSubmit={handleSubmit} className="surface-card p-6 space-y-4">
       <p className="text-sm text-slate-700">
         Company: <strong>{companyName}</strong> ({companyDomain || "no domain set"})
       </p>
@@ -58,7 +58,7 @@ export function VerifyCompanyClient({
         </p>
       )}
 
-      <button type="submit" className="px-5 py-2 rounded-lg bg-[#0f4c81] text-white text-sm font-medium cursor-pointer">
+      <button type="submit" className="btn-primary">
         Submit verification
       </button>
     </form>

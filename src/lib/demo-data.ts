@@ -470,21 +470,21 @@ export function createInitialDemoStore(): DemoStore {
     status_updated_at: daysAgo(1),
   }));
 
-  // Seed 2 applicants on paid job-1 (unmasked contacts visible)
+  // Seed 1 applicant on paid job-1 (unmasked contacts visible) using a separate seeker so demo-seeker-1 can apply fresh
   applications.push(
     {
       id: "app-paid-1",
       job_id: "job-1",
       job_title: "Senior Next.js & TypeScript Engineer",
       company_name: "Kestrel Pay",
-      seeker_id: "demo-seeker-1",
-      seeker_name: "Ananya Verma",
-      seeker_email: "ananya.verma@example.in",
+      seeker_id: "seeker-paid-1",
+      seeker_name: "Rohan Mehta",
+      seeker_email: "rohan.mehta@example.in",
       seeker_phone: "+91 98765 10000",
       seeker_headline: "Senior Frontend Engineer · 4.5 yrs Next.js/TS",
       seeker_city: "Bengaluru",
       notice_period_days: 15,
-      resume_url: "https://storage.local/resumes/demo-seeker-1/cv.pdf",
+      resume_url: "https://storage.local/resumes/seeker-paid-1/cv.pdf",
       status: "interview",
       answers: { "sq-1": "yes", "sq-2": "15" },
       jd_snapshot: {
@@ -655,7 +655,7 @@ export function createInitialDemoStore(): DemoStore {
     sources,
     alerts,
     externalClicks: [],
-    savedJobIds: ["job-1", "job-3"],
+    savedJobIds: ["job-3"],
     invoiceSeq: 1,
     demoEmployerCompanyId: "cmp-kestrel",
     demoSeekerId: "demo-seeker-1",

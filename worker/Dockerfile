@@ -5,7 +5,10 @@ COPY pyproject.toml ./
 COPY importer ./importer
 COPY seeds ./seeds
 
-RUN useradd --create-home worker && chown -R worker:worker /app
+RUN pip install --no-cache-dir ".[db]" \
+  && useradd --create-home worker \
+  && chown -R worker:worker /app
+
 USER worker
 
-CMD ["python", "-m", "importer.cli", "--seed", "seeds/sample_sources.json", "--dry-run"]
+CMD ["python", "-m", "importer.cli", "--sync-db"]

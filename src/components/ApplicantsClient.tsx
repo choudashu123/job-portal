@@ -17,44 +17,51 @@ export function ApplicantsClient({
   applicants: MaskedApplicantView[];
 }) {
   const router = useRouter();
-  const [msg, setMsg] = useState("");
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [upgrading, setUpgrading] = useState(false);
 
   async function upgradeJob() {
     setUpgrading(true);
-    setMsg("");
+    setFeedback(null);
     const res = await fetch(`/api/employer/jobs/${jobId}/applicants`, { method: "POST" });
     const data = await res.json();
     setUpgrading(false);
     if (!res.ok) {
-      setMsg(data.error || "Upgrade failed.");
+      setFeedback({ ok: false, text: data.error || "Upgrade failed." });
       return;
     }
-    setMsg("Job upgraded! Contacts unmasked, all locked applicants unlocked, expiry extended to 30 days.");
+    setFeedback({
+      ok: true,
+      text: "Job upgraded! Contacts unmasked, all locked applicants unlocked, expiry extended to 30 days.",
+    });
     router.refresh();
   }
 
   async function updateStatus(applicationId: string, status: string) {
+    setFeedback(null);
     const res = await fetch(`/api/employer/applicants/${applicationId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
-    if (res.ok) {
-      setMsg(`Updated application status to ${status}.`);
-      router.refresh();
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setFeedback({ ok: false, text: data.error || "Failed to update application status." });
+      return;
     }
+    setFeedback({ ok: true, text: `Updated application status to ${status}.` });
+    router.refresh();
   }
 
   return (
     <div className="space-y-5">
       {isFreePost && (
-        <div className="rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50 via-white to-blue-50/40 p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
+        <div className="facet-employer ink-card text-white p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <p className="text-sm font-bold text-[#0f4c81]">
+            <p className="text-sm font-black text-[#fde047]">
               Upgrade this Free post with 1 Job Credit
             </p>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-pink-100">
               {lockedCount > 0 ? `Unlock ${lockedCount} hidden applicant${lockedCount === 1 ? "" : "s"}, ` : ""}
               reveal candidate email/phone/resumes, and extend expiry to 30 days.
             </p>
@@ -63,7 +70,7 @@ export function ApplicantsClient({
             type="button"
             disabled={upgrading}
             onClick={upgradeJob}
-            className="btn-primary"
+            className="btn-primary !bg-[#fde047] !text-[#0b1220]"
           >
             <ArrowUpCircle className="w-4 h-4" aria-hidden="true" />
             {upgrading ? "Upgrading..." : "Upgrade (1 credit)"}
@@ -71,9 +78,16 @@ export function ApplicantsClient({
         </div>
       )}
 
-      {msg && (
-        <p className="text-sm rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 font-medium">
-          {msg}
+      {feedback && (
+        <p
+          role="status"
+          className={`text-sm rounded-xl border p-3.5 font-medium ${
+            feedback.ok
+              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+              : "bg-red-50 border-red-200 text-red-800"
+          }`}
+        >
+          {feedback.text}
         </p>
       )}
 
@@ -81,14 +95,21 @@ export function ApplicantsClient({
         <table className="responsive-table">
           <thead>
             <tr>
-              <th># / Candidate</th>
-              <th>Contact (server-enforced)</th>
-              <th>Notice / City</th>
-              <th>Pipeline status</th>
+              <th scope="col"># / Candidate</th>
+              <th scope="col">Contact (server-enforced)</th>
+              <th scope="col">Notice / City</th>
+              <th scope="col">Pipeline status</th>
             </tr>
           </thead>
           <tbody>
-            {applicants.map((a) => (
+            {applicants.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="text-center text-sm text-slate-500 py-8">
+                  No applicants yet for this role.
+                </td>
+              </tr>
+            ) : (
+              applicants.map((a) => (
               <tr key={a.id} className={a.locked ? "bg-slate-50/90 text-slate-500" : ""}>
                 <th>
                   <div className="flex items-center gap-2">
@@ -118,6 +139,16 @@ export function ApplicantsClient({
                         <Phone className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                         {a.seeker_phone || "—"}
                       </div>
+                      {a.resume_url && (
+                        <a
+                          href={a.resume_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block text-[11px] font-bold text-[var(--accent)] hover:underline pt-0.5"
+                        >
+                          Download Resume
+                        </a>
+                      )}
                     </div>
                   )}
                 </td>
@@ -145,7 +176,8 @@ export function ApplicantsClient({
                   )}
                 </td>
               </tr>
-            ))}
+              ))
+            )}
           </tbody>
         </table>
       </div>

@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { Activity, AlertTriangle, Flag, IndianRupee, MousePointerClick } from "lucide-react";
+import { getSessionContext } from "@/lib/auth";
 import { formatInrFromPaise } from "@/lib/gst";
 import { getAdminDashboardData } from "@/lib/repository";
 import { AdminQueueClient } from "@/components/AdminQueueClient";
@@ -6,6 +8,19 @@ import { AdminQueueClient } from "@/components/AdminQueueClient";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
+  const session = await getSessionContext();
+  if (!session.userId) redirect("/login?next=/admin");
+  if (!session.isAdmin) {
+    return (
+      <div className="surface-card p-8 max-w-lg mx-auto text-center space-y-2">
+        <h1 className="text-xl font-bold text-slate-900">Admin access required</h1>
+        <p className="text-sm text-slate-600">
+          Your account ({session.email || "signed-in user"}) is not authorized for solo-operator moderation controls.
+        </p>
+      </div>
+    );
+  }
+
   const data = await getAdminDashboardData();
 
   const kpis = [
@@ -13,7 +28,7 @@ export default async function AdminPage() {
       label: "Live jobs",
       value: String(data.metrics.liveJobs),
       icon: Activity,
-      tone: "bg-blue-50 text-[#0f4c81] border-blue-200/80",
+      tone: "bg-[var(--accent-soft)] text-[var(--accent)] border-[#0b1220]",
       valueClass: "text-slate-900",
     },
     {
@@ -50,7 +65,7 @@ export default async function AdminPage() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#0f4c81] mb-1">Operations Console</p>
+          <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent)] mb-1">Operations Console</p>
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">Moderation &amp; Trust Control</h1>
           <p className="text-sm text-slate-600 mt-1.5 max-w-2xl">
             Automation-first gating: verified repeat employers with risk &lt;25 auto-publish; review only first posts, free-email signups, high-risk flags, and scam reports.

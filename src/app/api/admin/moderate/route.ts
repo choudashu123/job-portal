@@ -34,7 +34,7 @@ const moderateSchema = z.discriminatedUnion("kind", [
 
 export async function POST(req: Request) {
   const session = await getSessionContext();
-  if (!session.isAdmin) {
+  if (!session.isAdmin || !session.userId) {
     return NextResponse.json({ error: "Admin access required." }, { status: 403 });
   }
   const parsed = moderateSchema.safeParse(await req.json().catch(() => null));
@@ -43,12 +43,12 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.kind === "job") {
-    const job = await moderateJob(parsed.data.id, parsed.data.action, parsed.data.reason);
+    const job = await moderateJob(parsed.data.id, parsed.data.action, parsed.data.reason, session.userId);
     if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
     return NextResponse.json({ job });
   }
 
-  const res = await verifyCompanyAdmin(parsed.data.id, parsed.data.decision, parsed.data.approvedMethods);
+  const res = await verifyCompanyAdmin(parsed.data.id, parsed.data.decision, parsed.data.approvedMethods, session.userId);
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: 400 });
   return NextResponse.json(res);
 }

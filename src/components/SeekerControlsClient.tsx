@@ -8,9 +8,11 @@ import type { JobAlertRecord } from "@/lib/types";
 export function SeekerControlsClient({
   initialAlerts,
   consents,
+  alertsDomain = "alerts.jobportal.in",
 }: {
   initialAlerts: JobAlertRecord[];
   consents: Array<{ purpose: string; notice_version: string; given_at: string; withdrawn_at: string | null }>;
+  alertsDomain?: string;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -28,7 +30,7 @@ export function SeekerControlsClient({
     if (res.ok) {
       setQ("");
       setCity("");
-      setNotice("Job alert created. Emails send from our dedicated alerts. subdomain with RFC 8058 one-click unsubscribe.");
+      setNotice(`Job alert created. Emails send from ${alertsDomain} with RFC 8058 one-click unsubscribe.`);
       router.refresh();
     }
   }
@@ -42,6 +44,10 @@ export function SeekerControlsClient({
     const res = await fetch("/api/seeker/dpdp/delete", { method: "POST" });
     const data = await res.json();
     setNotice(data.message || "Request logged.");
+    if (res.ok && data.status === "erased") {
+      router.push("/");
+      router.refresh();
+    }
   }
 
   return (
@@ -55,12 +61,12 @@ export function SeekerControlsClient({
       <section className="surface-card p-6 space-y-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-            <span className="w-8 h-8 rounded-lg bg-blue-50 text-[#0f4c81] border border-blue-200/80 flex items-center justify-center">
+            <span className="w-8 h-8 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] border border-[#0b1220] flex items-center justify-center">
               <Bell className="w-4 h-4" aria-hidden="true" />
             </span>
             Job alerts ({initialAlerts.length})
           </h2>
-          <span className="text-[11px] font-mono text-slate-500">alerts. subdomain</span>
+          <span className="text-[11px] font-mono text-slate-500">{alertsDomain}</span>
         </div>
 
         <form onSubmit={addAlert} className="grid grid-cols-1 sm:grid-cols-4 gap-3">

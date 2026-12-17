@@ -11,27 +11,40 @@ const screeningQuestionSchema = z.object({
   knockout_value: z.string().max(100).optional(),
 });
 
-const createJobSchema = z.object({
-  title: z.string().min(3).max(120),
-  descriptionHtml: z.string().min(20).max(20_000),
-  employmentType: z.enum(["full_time", "part_time", "internship", "contract", "apprenticeship"]),
-  workMode: z.enum(["onsite", "remote", "hybrid"]),
-  cities: z.array(z.string().min(2).max(60)).min(1).max(9),
-  currency: z.string().length(3).default("INR"),
-  salaryMin: z.number().int().nonnegative().nullable().optional(),
-  salaryMax: z.number().int().nonnegative().nullable().optional(),
-  salaryPeriod: z.enum(["year", "month", "hour", "stipend_month"]).default("year"),
-  experienceMin: z.number().min(0).max(50).default(0),
-  experienceMax: z.number().min(0).max(50).nullable().optional(),
-  noticePeriodMaxDays: z.number().int().min(0).max(180).nullable().optional(),
-  bondDisclosure: z.enum(["none", "disclosed", "unknown"]).default("none"),
-  bondDetails: z.string().max(500).nullable().optional(),
-  skills: z.array(z.string().min(1).max(40)).max(15).default([]),
-  category: z.string().min(2).max(40).default("engineering"),
-  isFreePost: z.boolean().default(false),
-  posterEmail: z.string().email().optional(),
-  screeningQuestions: z.array(screeningQuestionSchema).max(5).default([]),
-});
+const createJobSchema = z
+  .object({
+    title: z.string().min(3).max(120),
+    descriptionHtml: z.string().min(20).max(20_000),
+    employmentType: z.enum(["full_time", "part_time", "internship", "contract", "apprenticeship"]),
+    workMode: z.enum(["onsite", "remote", "hybrid"]),
+    cities: z.array(z.string().min(2).max(60)).min(1).max(9),
+    currency: z.string().length(3).default("INR"),
+    salaryMin: z.number().int().nonnegative().nullable().optional(),
+    salaryMax: z.number().int().nonnegative().nullable().optional(),
+    salaryPeriod: z.enum(["year", "month", "hour", "stipend_month"]).default("year"),
+    experienceMin: z.number().min(0).max(50).default(0),
+    experienceMax: z.number().min(0).max(50).nullable().optional(),
+    noticePeriodMaxDays: z.number().int().min(0).max(180).nullable().optional(),
+    bondDisclosure: z.enum(["none", "disclosed", "unknown"]).default("none"),
+    bondDetails: z.string().max(500).nullable().optional(),
+    skills: z.array(z.string().min(1).max(40)).max(15).default([]),
+    category: z.string().min(2).max(40).default("engineering"),
+    isFreePost: z.boolean().default(false),
+    posterEmail: z.string().email().optional(),
+    screeningQuestions: z.array(screeningQuestionSchema).max(5).default([]),
+  })
+  .refine((d) => d.salaryMin == null || d.salaryMax == null || d.salaryMax >= d.salaryMin, {
+    message: "Maximum salary must be greater than or equal to minimum salary.",
+    path: ["salaryMax"],
+  })
+  .refine((d) => d.experienceMax == null || d.experienceMax >= d.experienceMin, {
+    message: "Maximum experience must be greater than or equal to minimum experience.",
+    path: ["experienceMax"],
+  })
+  .refine((d) => !d.isFreePost || d.cities.length <= 1, {
+    message: "Free job posts allow at most 1 city.",
+    path: ["cities"],
+  });
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -62,12 +75,14 @@ export async function POST(req: Request) {
 
   const parsed = createJobSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Validation failed.", issues: parsed.error.flatten() }, { status: 400 });
+    const firstMsg = parsed.error.issues[0]?.message || "Validation failed.";
+    return NextResponse.json({ error: firstMsg, issues: parsed.error.flatten() }, { status: 400 });
   }
 
   const result = await publishEmployerJob({
     ...parsed.data,
-    posterEmail: parsed.data.posterEmail || session.email || undefined,
+    actorUserId: session.userId,
+    posterEmail: session.email || parsed.data.posterEmail || undefined,
     salaryMin: parsed.data.salaryMin ?? null,
     salaryMax: parsed.data.salaryMax ?? null,
     experienceMax: parsed.data.experienceMax ?? null,

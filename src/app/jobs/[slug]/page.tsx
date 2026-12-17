@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, Clock, ExternalLink, MapPin, ShieldCheck } from "lucide-react";
-import { getJobBySlug } from "@/lib/repository";
+import { getSessionContext } from "@/lib/auth";
+import { getJobBySlug, getSeekerJobState } from "@/lib/repository";
 import { daysAgoLabel, formatSalaryDisplay } from "@/lib/normalize";
 import { sanitizeJobHtml } from "@/lib/sanitize";
 import { ApplyPanel } from "@/components/ApplyPanel";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
 import { ReportJobDialog } from "@/components/ReportJobDialog";
+import { SaveJobButton } from "@/components/SaveJobButton";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +25,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function JobDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const job = await getJobBySlug(slug);
+  const [job, session] = await Promise.all([getJobBySlug(slug), getSessionContext()]);
   if (!job) notFound();
 
+  const seekerState = await getSeekerJobState(session.userId, job.id);
+  const canSave = session.isDemoMode || Boolean(session.userId);
   const safeHtml = sanitizeJobHtml(job.description_html);
   const isVerified = job.company?.verification_status === "verified";
   const companyName = job.company?.name || "Employer";
@@ -81,10 +85,19 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
         />
       )}
 
-      <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-[#0f4c81] transition">
-        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-        Back to all jobs
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/jobs" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-[var(--accent)] transition">
+          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          Back to all jobs
+        </Link>
+        <SaveJobButton
+          jobId={job.id}
+          jobTitle={job.title}
+          initialSaved={seekerState.saved}
+          canSave={canSave}
+          loginNext={`/jobs/${job.slug}`}
+        />
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start">
         <article className="surface-card p-6 sm:p-8 space-y-6">
@@ -121,7 +134,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
                   {job.company && (
-                    <Link href={`/companies/${job.company.slug}`} className="font-semibold text-slate-900 hover:text-[#0f4c81] hover:underline">
+                    <Link href={`/companies/${job.company.slug}`} className="font-semibold text-slate-900 hover:text-[var(--accent)] hover:underline">
                       {companyName}
                     </Link>
                   )}
@@ -185,12 +198,18 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
         </article>
 
         <aside className="space-y-4 lg:sticky lg:top-24">
-          <ApplyPanel job={job} />
+          <ApplyPanel
+            job={job}
+            userId={session.userId}
+            userEmail={session.email}
+            isDemoMode={session.isDemoMode}
+            existingApplication={seekerState.application}
+          />
           {job.company && !job.company.claimed && (
-            <div className="rounded-2xl border border-blue-200/90 bg-gradient-to-br from-blue-50 to-white p-5 text-xs text-slate-700 space-y-2 shadow-sm">
-              <p className="font-bold text-[#0f4c81] text-sm">Work at {companyName}?</p>
+            <div className="ink-card !bg-[#fffbeb] p-5 text-xs text-slate-800 space-y-2">
+              <p className="font-extrabold text-[#1e1b4b] text-sm">Work at {companyName}?</p>
               <p className="leading-relaxed">Claim this imported careers profile via domain verification to receive direct native applications.</p>
-              <Link href="/employer/verify" className="inline-block font-semibold text-[#0f4c81] hover:underline pt-0.5">
+              <Link href="/employer/verify" className="inline-block font-extrabold text-[#312e81] hover:underline pt-0.5">
                 Claim company →
               </Link>
             </div>

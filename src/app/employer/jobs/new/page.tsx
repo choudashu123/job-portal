@@ -1,15 +1,21 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSessionContext } from "@/lib/auth";
 import { getEmployerDashboardData } from "@/lib/repository";
 import { EmployerJobForm } from "@/components/EmployerJobForm";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewEmployerJobPage() {
-  const data = await getEmployerDashboardData();
+  const session = await getSessionContext();
+  if (!session.userId) redirect("/login?next=/employer/jobs/new");
+
+  const data = await getEmployerDashboardData(session.userId);
+  if (data.needsOnboarding || !data.company) redirect("/employer");
 
   return (
     <div className="max-w-3xl space-y-5">
-      <Link href="/employer" className="text-sm text-[#0f4c81] hover:underline">
+      <Link href="/employer" className="text-sm font-semibold text-[var(--accent)] hover:underline">
         ← Back to employer console
       </Link>
       <div>

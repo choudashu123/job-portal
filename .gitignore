@@ -14,3 +14,7 @@ worker/.pytest_cache/
 __pycache__/
 *.pyc
 .DS_Store
+.data/
+.vercel
+.env*
+!.env.example

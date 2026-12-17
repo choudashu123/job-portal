@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSessionContext } from "@/lib/auth";
 import { APP_CONFIG } from "@/lib/config";
 import { formatInrFromPaise } from "@/lib/gst";
 import { PHASE_1B_PLANS_PREVIEW } from "@/lib/pricing";
@@ -8,11 +10,15 @@ import { BillingCheckout } from "@/components/BillingCheckout";
 export const dynamic = "force-dynamic";
 
 export default async function EmployerBillingPage() {
-  const data = await getEmployerDashboardData();
+  const session = await getSessionContext();
+  if (!session.userId) redirect("/login?next=/employer/billing");
+
+  const data = await getEmployerDashboardData(session.userId);
+  if (data.needsOnboarding || !data.company) redirect("/employer");
 
   return (
     <div className="space-y-8">
-      <Link href="/employer" className="text-sm text-[#0f4c81] hover:underline">
+      <Link href="/employer" className="text-sm font-semibold text-[var(--accent)] hover:underline">
         ← Back to employer console
       </Link>
       <div>
@@ -67,7 +73,7 @@ export default async function EmployerBillingPage() {
                   <td data-label="Place of Supply" className="text-xs">{inv.place_of_supply}</td>
                   <td data-label="Total">{formatInrFromPaise(inv.total_paise)}</td>
                   <td data-label="PDF">
-                    <a href={`/api/billing/invoices/${inv.id}`} className="text-xs font-medium text-[#0f4c81] hover:underline">
+                    <a href={`/api/billing/invoices/${inv.id}`} className="text-xs font-semibold text-[var(--accent)] hover:underline">
                       Download PDF
                     </a>
                   </td>
