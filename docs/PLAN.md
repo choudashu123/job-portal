@@ -3,7 +3,7 @@
 > Source of truth for *what's next*. Any agent may revise this file; keep checklists honest.
 > Legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done. Rules and commands: [`AGENTS.md`](../AGENTS.md).
 
-**Current version:** `v0.2.0` (boss-demo slice) · **Current phase:** Phase 0 kit done → Phase 1 service wiring next.
+**Current version:** `v0.2.0` (boss-demo slice) · **Current phase:** Phase 1 service wiring in progress (Supabase staging schema, GitHub, Vercel linked; Resend & `SUPABASE_SECRET_KEY` pending dashboard entry).
 
 ---
 
@@ -11,9 +11,9 @@
 
 | # | Decision | Status |
 | --- | --- | --- |
-| 1 | Supabase region | **Decided:** use `jsbcasczcysytakagbyyf` (`eu-west-1`) as **staging/demo**; create `ap-south-1` (Mumbai) project for production before launch. |
+| 1 | Supabase region | **Decided:** use `jsbcaszcysytakagbyyf` (`eu-west-1`) as **staging/demo**; create `ap-south-1` (Mumbai) project for production before launch. |
 | 2 | Resend sending domain (`viralinbound.in` vs `jobportal.in`) | Open. Until verified, mail can go only to `dev@viralinbound.in` via `onboarding@resend.dev`. |
-| 3 | GitHub remote (`singhkevin/job-portal` vs new `viralinbound` repo) | Open. **Do not push** until confirmed; branch `feat/v0.2.0-boss-slice` is local-only. |
+| 3 | GitHub remote | **Decided:** private repo `choudashu123/job-portal` (`main` + `feat/v0.2.0-boss-slice` pushed). |
 | 4 | Razorpay test mode / Turnstile now vs after demo | Open. |
 | 5 | Auto-suspend a company at **3 upheld report strikes** (implemented in v0.2.0; PRD is silent) | Confirm or change `STRIKE_SUSPENSION_THRESHOLD` + SQL in `0006`. |
 | 6 | Reopening a *closed* job sends it back to `pending_review` (re-moderation); reopening *paused* goes straight to `live` | Confirm. |
@@ -28,13 +28,13 @@
 - [ ] Create `staging` branch on the confirmed remote + branch protection on `main` (blocked on decision #3)
 
 ## Phase 1 — Service wiring (staging = eu-west-1)
-- [ ] Apply migrations `0001` → `0006` to staging Supabase (owner confirms first; rollbacks in `supabase/rollbacks/`)
+- [x] Apply migrations `0001` → `0006` to staging Supabase (`jsbcaszcysytakagbyyf`, 34 `public` tables with RLS, private `resumes` + `invoices` buckets, 12 `service_role` RPCs)
 - [ ] Opt-in `supabase/seed_demo.sql` (never prod): companies, native + ATS jobs, 23 applicants on a Free post, flagged scam job, pending join request, sample invoice/ledger
 - [ ] Auth: Email OTP + magic link (+ Google optional); redirect URLs for localhost / preview / prod
-- [ ] `ADMIN_EMAILS=dev@viralinbound.in`; promote `profiles.role='admin'` after first login
-- [ ] Resend: domain verification (decision #2), Supabase Auth custom SMTP (`smtp.resend.com:465`), optional `RESEND_DEV_OVERRIDE_FROM` for non-prod
+- [~] `ADMIN_EMAILS=dev@viralinbound.in` set on Vercel; promote `profiles.role='admin'` after first login
+- [ ] Resend: enter `RESEND_API_KEY` on Vercel + `.env.local`, domain verification (decision #2), Supabase Auth custom SMTP (`smtp.resend.com:465`), optional `RESEND_DEV_OVERRIDE_FROM` for non-prod
 - [ ] Razorpay test keys + webhook (`order.paid`, `payment.captured`, `payment.failed`, `refund.processed`)
-- [ ] `CRON_SECRET`, `BILLING_*`, Turnstile keys on Vercel Preview
+- [~] `CRON_SECRET`, `BILLING_*`, `EMAIL_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set on Vercel; `SUPABASE_SECRET_KEY` + Turnstile keys pending
 - [ ] `/api/health` reports `storage: postgres`, `supabase: ok`, `resend/razorpay: configured`
 - [ ] Fail-closed demo admin: on deployed hosts without Supabase, `getSessionContext()` must not grant `isAdmin` unless `ALLOW_DEMO_ADMIN=true`
 
@@ -94,3 +94,4 @@
 | Date (IST) | Agent / tool | Branch | Commit | Checks run | Notes / next action |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | see `git log` (v0.2.0 commit) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 53/53 ✅ · `pnpm build` ✅ · worker unittest 5/5 ✅ · migrations 0001→0006 + 0006 rollback/re-apply on scratch Postgres 17 ✅ · HTTP smoke (demo mode) ✅ | Shipped Section 4 slice (lifecycle, knockout badges, report resolution, safety polish, agent kit). **Next:** owner decisions #2–#6; apply 0001–0006 to staging Supabase; Phase 2 `0007`. |
+| 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `bbffa49` + docs commit | Migrations `0001`→`0006` on `jsbcaszcysytakagbyyf` ✅ · RLS + seed + buckets verified ✅ · `get_advisors` checked (`pg_trgm` in `public` warn noted for `0007`) · GitHub `choudashu123/job-portal` pushed ✅ · Vercel `job-portal` (`prj_UHBxOXXcgEBr471gqlWHJ4qQ2IMG`) created & env vars set | Fixed ref typo `jsbcasczcysytakagbyyf`→`jsbcaszcysytakagbyyf`. **Next:** user enters `SUPABASE_SECRET_KEY` + `RESEND_API_KEY` (dashboard/.env.local), grants Vercel GitHub App access to `choudashu123/job-portal`, configures Supabase Auth SMTP + URLs, and promotes admin after first login. |

@@ -8,7 +8,7 @@
 | Env | Web | Database | Payments | Email |
 | --- | --- | --- | --- | --- |
 | Local | `pnpm dev` → `http://localhost:3000` | none (demo store `.data/portal-store.json`) **or** staging Supabase | demo checkout | dry-run logs |
-| Staging / Preview | Vercel Preview (branch `staging`, PRs) | Supabase `jsbcasczcysytakagbyyf` (**eu-west-1**) | Razorpay **test** keys | Resend (test sender until domain verified) |
+| Staging / Preview | Vercel Preview (branch `staging`, PRs) | Supabase `jsbcaszcysytakagbyyf` (**eu-west-1**) | Razorpay **test** keys | Resend (test sender until domain verified) |
 | Production | Vercel Production (`main`) | new Supabase project in **ap-south-1 (Mumbai)** | Razorpay **live** keys | Resend verified `mail.` + `alerts.` subdomains |
 
 The app selects Supabase mode only when **all three** are set: `NEXT_PUBLIC_SUPABASE_URL`,
@@ -36,7 +36,7 @@ The app selects Supabase mode only when **all three** are set: `NEXT_PUBLIC_SUPA
 
 ## 1. Supabase (staging first)
 
-1. Open project `jsbcasczcysytakagbyyf` → SQL Editor (or `supabase db push` after `supabase link`).
+1. Open project `jsbcaszcysytakagbyyf` → SQL Editor (or `supabase db push` after `supabase link`).
 2. Back up (staging is empty today), then apply **in order**: `0001_initial_schema` → `0002_billing_and_ledger` →
    `0003_rls_and_functions` → `0004_seed_plans` → `0005_production_rpcs` → `0006_job_lifecycle_and_reports`.
    Rollbacks live in `supabase/rollbacks/` and run in reverse order.
@@ -68,7 +68,7 @@ Create a widget for the localhost, preview and prod hostnames, then set both key
 
 ## 5. Vercel
 
-- Project `prj_P4aHQaLHu67QSOpJY7yaj3K9xxOH`: add the variables above per environment (Preview = staging values, Production = prod values).
+- Project `prj_UHBxOXXcgEBr471gqlWHJ4qQ2IMG` (`ashutoshchoudharyjob-gmailcoms-projects/job-portal`): add the variables above per environment (Preview = staging values, Production = prod values).
 - Add `CRON_SECRET`, which `vercel.json` cron calls to `/api/cron/expire` and `/api/cron/alerts` must present.
 - Keep the Upstash KV variables only where demo mode is intended. Once Supabase variables are present, Supabase takes precedence.
 
