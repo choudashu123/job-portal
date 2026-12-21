@@ -3,6 +3,20 @@ import { APP_CONFIG, isSupabaseConfigured } from "@/lib/config";
 import type { DemoStore } from "@/lib/demo-data";
 import { sendEmail } from "@/lib/email";
 import { calculateGst, formatGstDocNumber, getIndianFinancialYear } from "@/lib/gst";
+import {
+  applyAccountUpdate,
+  DPDP_PURPOSES,
+  emptyAccountProfile,
+  isValidResumePath,
+  type AccountProfileUpdate,
+} from "@/lib/account";
+import {
+  decideJobEdit,
+  decideJobRefresh,
+  sanitizeScreeningQuestions,
+  statusAfterEdit,
+  type JobEditInput,
+} from "@/lib/job-edit";
 import { decideEmployerJobTransition, type EmployerJobAction } from "@/lib/job-lifecycle";
 import { mutateLocalStore, readLocalStore, resolveLocalSeekerId } from "@/lib/local-store";
 import { maskApplicantsForEmployer } from "@/lib/masking";
@@ -18,9 +32,12 @@ import { sanitizeJobHtml, stripHtmlToText } from "@/lib/sanitize";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import * as sb from "@/lib/supabase-repo";
 import type {
+  AccountProfile,
   ApplicationRecord,
   ApplicationStatus,
+  CompanyMemberRecord,
   CompanyRecord,
+  CompanyVerificationRecord,
   CreditLedgerEntry,
   EmploymentType,
   InvoiceRecord,
@@ -30,6 +47,7 @@ import type {
   ReportRecord,
   SalaryPeriod,
   ScreeningQuestion,
+  TeamJoinRequestRecord,
   VerificationMethod,
   WorkMode,
 } from "@/lib/types";
@@ -613,6 +631,19 @@ export async function updateApplicationStatus(applicationId: string, status: App
   const updated = await mutateLocalStore<ApplicationRecord | null>((store) => {
     const app = store.applications.find((a) => a.id === applicationId);
     if (!app) return null;
+    if (app.status === "withdrawn") {
+      throw new sb.ApplicationLockedError("The candidate withdrew this application; its status can't be changed.");
+    }
+    const job = store.jobs.find((j) => j.id === app.job_id);
+    if (job?.is_free_post) {
+      const cap = job.visible_applicants_cap ?? APP_CONFIG.freeTier.visibleApplicants;
+      const earlier = store.applications.filter(
+        (a) => a.job_id === job.id && new Date(a.created_at).getTime() < new Date(app.created_at).getTime()
+      ).length;
+      if (earlier >= cap) {
+        throw new sb.ApplicationLockedError(`Applicant is locked beyond #${cap} on a Free post. Upgrade the job to manage them.`);
+      }
+    }
     app.status = status;
     app.status_updated_at = new Date().toISOString();
     return app;
@@ -812,9 +843,26 @@ export async function submitVerification(input: {
     return { ok: false, error: validation.error };
   }
 
+  const challengeToken = validation.isProofOfControl ? `jpv_${crypto.randomBytes(10).toString("hex")}` : undefined;
+  await mutateLocalStore((s) => {
+    s.verifications.unshift({
+      id: `ver-${crypto.randomUUID().slice(0, 8)}`,
+      company_id: company.id,
+      method: input.method,
+      is_proof_of_control: validation.isProofOfControl,
+      evidence: { email: input.email || null, domain: company.domain },
+      challenge_token: challengeToken ?? null,
+      status: "pending",
+      created_at: new Date().toISOString(),
+    });
+    const c = s.companies.find((x) => x.id === company.id);
+    if (c && c.verification_status === "unverified") c.verification_status = "pending";
+  });
+
   return {
     ok: true,
     isProofOfControl: validation.isProofOfControl,
+    challengeToken,
     message: validation.isProofOfControl
       ? `Submitted ${input.method} proof-of-control challenge. Pending admin confirmation.`
       : `Stored supporting identifier (${input.method}). Note: at least 1 proof-of-control check is still required before verification.`,
@@ -1000,7 +1048,9 @@ export async function eraseSeekerAccount(userId?: string | null) {
 
 export async function getAdminDashboardData() {
   if (isSupabaseConfigured()) {
-    return sb.sbGetAdminDashboardData();
+    const data = await sb.sbGetAdminDashboardData();
+    const verifications = await sb.sbGetPendingVerifications(data.pendingCompanies.map((c) => c.id));
+    return { ...data, verifications };
   }
 
   const store = await readLocalStore();
@@ -1015,6 +1065,9 @@ export async function getAdminDashboardData() {
     pendingJobs,
     pendingCompanies,
     openReports,
+    verifications: store.verifications.filter(
+      (v) => v.status === "pending" && pendingCompanies.some((c) => c.id === v.company_id)
+    ),
     sources: store.sources,
     metrics: {
       liveJobs: store.jobs.filter((j) => j.status === "live").length,
@@ -1133,6 +1186,9 @@ export async function verifyCompanyAdmin(
     }
     company.verification_status = decision;
     company.verified_methods = decision === "verified" ? approvedMethods : [];
+    for (const v of store.verifications) {
+      if (v.company_id === companyId && v.status === "pending") v.status = decision;
+    }
     return { ok: true, company };
   });
 }
@@ -1149,3 +1205,337 @@ export async function toggleImportSource(sourceId: string, active: boolean) {
     return source;
   });
 }
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Account & profile
+// ---------------------------------------------------------------------------
+
+export { ApplicationLockedError } from "@/lib/supabase-repo";
+
+/** Records the DPDP `account_core` consent once per user (called after OTP and OAuth sign-in). */
+export async function ensureAccountConsent(userId: string): Promise<void> {
+  if (isSupabaseConfigured()) return sb.sbEnsureAccountConsent(userId);
+  await mutateLocalStore((store) => {
+    const seekerId = resolveLocalSeekerId(store, userId);
+    const has = store.consents.some(
+      (c) => c.user_id === seekerId && c.purpose === DPDP_PURPOSES.accountCore && !c.withdrawn_at
+    );
+    if (!has) {
+      store.consents.push({
+        user_id: seekerId,
+        purpose: DPDP_PURPOSES.accountCore,
+        notice_version: APP_CONFIG.noticeVersion,
+        given_at: new Date().toISOString(),
+        withdrawn_at: null,
+      });
+    }
+  });
+}
+
+export async function getAccountProfile(userId: string, email: string | null): Promise<AccountProfile> {
+  if (isSupabaseConfigured()) return sb.sbGetAccountProfile(userId, email || "");
+  const store = await readLocalStore();
+  const seekerId = resolveLocalSeekerId(store, userId);
+  return store.accountProfiles[seekerId] ?? emptyAccountProfile(seekerId, email || "");
+}
+
+export async function updateAccountProfile(
+  userId: string,
+  email: string | null,
+  input: AccountProfileUpdate
+): Promise<{ ok: boolean; profile?: AccountProfile; error?: string }> {
+  if (isSupabaseConfigured()) return sb.sbUpdateAccountProfile(userId, email || "", input);
+  return mutateLocalStore((store) => {
+    const seekerId = resolveLocalSeekerId(store, userId);
+    const before = store.accountProfiles[seekerId] ?? emptyAccountProfile(seekerId, email || "");
+    const after = applyAccountUpdate(before, input);
+    store.accountProfiles[seekerId] = after;
+    const nowIso = new Date().toISOString();
+    if (after.db_visibility_opt_in && !before.db_visibility_opt_in) {
+      store.consents.push({
+        user_id: seekerId,
+        purpose: DPDP_PURPOSES.resumeDatabase,
+        notice_version: APP_CONFIG.noticeVersion,
+        given_at: nowIso,
+        withdrawn_at: null,
+      });
+    } else if (!after.db_visibility_opt_in && before.db_visibility_opt_in) {
+      for (const c of store.consents) {
+        if (c.user_id === seekerId && c.purpose === DPDP_PURPOSES.resumeDatabase && !c.withdrawn_at) c.withdrawn_at = nowIso;
+      }
+    }
+    return { ok: true, profile: after };
+  });
+}
+
+/** Saves (or clears with `null`) the seeker's default resume. Demo mode stores only the key + file name. */
+export async function setAccountResume(
+  userId: string,
+  path: string | null,
+  fileName: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (isSupabaseConfigured()) return sb.sbSetResume(userId, path);
+  return mutateLocalStore((store) => {
+    const seekerId = resolveLocalSeekerId(store, userId);
+    if (path !== null && !isValidResumePath(seekerId, path)) return { ok: false, error: "Invalid resume storage path." };
+    const current = store.accountProfiles[seekerId] ?? emptyAccountProfile(seekerId, "");
+    store.accountProfiles[seekerId] = {
+      ...current,
+      resume_path: path,
+      resume_file_name: path ? (fileName || "resume.pdf").slice(0, 120) : null,
+      updated_at: new Date().toISOString(),
+    };
+    return { ok: true };
+  });
+}
+
+export async function getAccountResumeUrl(userId: string): Promise<string | null> {
+  if (isSupabaseConfigured()) return sb.sbGetResumeSignedUrl(userId);
+  return null; // demo mode never stores files
+}
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Seeker withdraw
+// ---------------------------------------------------------------------------
+
+const LOCAL_WITHDRAWABLE: ApplicationStatus[] = ["applied", "viewed", "shortlisted", "interview", "offer"];
+
+export async function withdrawApplication(
+  applicationId: string,
+  userId: string
+): Promise<{ ok: boolean; status?: ApplicationStatus; error?: string; notFound?: boolean }> {
+  if (isSupabaseConfigured()) return sb.sbWithdrawApplication(applicationId, userId);
+  return mutateLocalStore((store) => {
+    const seekerId = resolveLocalSeekerId(store, userId);
+    const app = store.applications.find((a) => a.id === applicationId && a.seeker_id === seekerId);
+    if (!app) return { ok: false, notFound: true, error: "Application not found." };
+    if (!LOCAL_WITHDRAWABLE.includes(app.status)) {
+      return { ok: false, error: `This application is already ${app.status} and can't be withdrawn.` };
+    }
+    app.status = "withdrawn";
+    app.status_updated_at = new Date().toISOString();
+    return { ok: true, status: app.status };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Search with experience / salary / sort / pagination
+// ---------------------------------------------------------------------------
+
+export interface JobSearchQuery extends JobSearchParams {
+  experience?: number;
+  min_salary_lpa?: number;
+  sort?: "newest" | "salary";
+  page?: number;
+  pageSize?: number;
+}
+
+export async function searchLiveJobs(
+  params: JobSearchQuery
+): Promise<{ jobs: JobRecord[]; total: number; page: number; pageSize: number; pageCount: number }> {
+  const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 50);
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const minSalaryInr = params.min_salary_lpa && params.min_salary_lpa > 0 ? Math.round(params.min_salary_lpa * 100_000) : 0;
+
+  if (isSupabaseConfigured()) {
+    const { jobs, total } = await sb.sbSearchLiveJobs({
+      ...params,
+      min_salary_inr: minSalaryInr || undefined,
+      page,
+      pageSize,
+    });
+    return { jobs, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)) };
+  }
+
+  let all = await listLiveJobs(params);
+  if (typeof params.experience === "number") all = all.filter((j) => j.experience_min <= params.experience!);
+  if (minSalaryInr) all = all.filter((j) => (j.salary_annual_inr_max ?? 0) >= minSalaryInr);
+  if (params.sort === "salary") {
+    all = [...all].sort((a, b) => (b.salary_annual_inr_max ?? -1) - (a.salary_annual_inr_max ?? -1));
+  }
+  const total = all.length;
+  const start = (page - 1) * pageSize;
+  return {
+    jobs: all.slice(start, start + pageSize),
+    total,
+    page,
+    pageSize,
+    pageCount: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Employer job edit / refresh / team
+// ---------------------------------------------------------------------------
+
+export async function getEmployerJobForEdit(jobId: string, userId: string, isAdmin = false): Promise<JobRecord | null> {
+  if (isSupabaseConfigured()) {
+    if (isAdmin) return getJobById(jobId);
+    return sb.sbGetJobForMember(jobId, userId);
+  }
+  const store = await readLocalStore();
+  const job = store.jobs.find((j) => j.id === jobId);
+  if (!job) return null;
+  if (!isAdmin && job.company_id !== store.demoEmployerCompanyId) return null;
+  return attachCompany(job, store.companies);
+}
+
+function buildJobEditFields(job: JobRecord, company: CompanyRecord | undefined, input: JobEditInput, cities: string[], posterEmail?: string | null) {
+  const sanitizedHtml = sanitizeJobHtml(input.descriptionHtml);
+  const plainText = stripHtmlToText(sanitizedHtml);
+  const annualMax = normalizeAnnualInr(input.salaryMax, input.salaryPeriod, job.currency);
+  const annualMin = normalizeAnnualInr(input.salaryMin, input.salaryPeriod, job.currency);
+  const stipendMonthly =
+    input.employmentType === "internship" && input.salaryPeriod === "stipend_month" ? input.salaryMin : null;
+  const risk = assessJobRisk({
+    title: input.title,
+    descriptionText: plainText,
+    posterEmail: posterEmail ?? undefined,
+    companyVerificationStatus: company?.verification_status ?? "unverified",
+    companyApprovedJobsCount: company?.approved_jobs_count ?? 0,
+    isAgency: company?.is_agency ?? false,
+    bondDisclosure: input.bondDisclosure,
+    salaryAnnualInrMax: annualMax,
+    employmentType: input.employmentType,
+    stipendMonthlyInr: stipendMonthly,
+  });
+  const locations = cities.map((c) => normalizeCity(c));
+  return {
+    risk,
+    fields: {
+      title: input.title.trim(),
+      description_html: sanitizedHtml,
+      description_text: plainText,
+      employment_type: input.employmentType,
+      work_mode: input.workMode,
+      locations,
+      primary_city: locations[0].city,
+      remote_india_eligible: input.workMode === "remote",
+      salary_min: input.salaryMin,
+      salary_max: input.salaryMax,
+      salary_period: input.salaryPeriod,
+      salary_annual_inr_min: annualMin,
+      salary_annual_inr_max: annualMax,
+      stipend_monthly_inr: stipendMonthly,
+      experience_min: input.experienceMin,
+      experience_max: input.experienceMax,
+      notice_period_max_days: input.noticePeriodMaxDays,
+      bond_disclosure: input.bondDisclosure,
+      bond_details: input.bondDetails?.trim() || null,
+      skills: input.skills,
+      category: input.category,
+      screening_questions: sanitizeScreeningQuestions(input.screeningQuestions),
+      risk_score: risk.score,
+      risk_reasons: risk.reasons,
+    } satisfies Partial<JobRecord>,
+  };
+}
+
+export async function editEmployerJob(input: {
+  jobId: string;
+  actorUserId: string;
+  actorEmail?: string | null;
+  isAdmin?: boolean;
+  edit: JobEditInput;
+}): Promise<{ ok: boolean; job?: JobRecord; requiresReview?: boolean; error?: string; notFound?: boolean }> {
+  const job = await getEmployerJobForEdit(input.jobId, input.actorUserId, input.isAdmin);
+  if (!job) return { ok: false, notFound: true, error: "Job not found." };
+
+  const decision = decideJobEdit(job, input.edit);
+  if (!decision.ok) return { ok: false, error: decision.error };
+  const { fields, risk } = buildJobEditFields(job, job.company, input.edit, decision.cities, input.actorEmail);
+  const nextStatus = statusAfterEdit(job.status, decision.requiresReview, risk.recommendedStatus);
+
+  if (isSupabaseConfigured()) {
+    const res = await sb.sbUpdateEmployerJob(job.id, input.actorUserId, {
+      expectedStatus: job.status,
+      nextStatus,
+      fields,
+      requiresReview: decision.requiresReview,
+    });
+    return { ...res, requiresReview: decision.requiresReview };
+  }
+
+  return mutateLocalStore((store) => {
+    const target = store.jobs.find((j) => j.id === job.id);
+    if (!target || target.status !== job.status) {
+      return { ok: false, error: "This job changed while you were editing. Reload and try again." };
+    }
+    Object.assign(target, fields, { status: nextStatus });
+    return { ok: true, job: attachCompany(target, store.companies), requiresReview: decision.requiresReview };
+  });
+}
+
+export async function refreshEmployerJob(input: {
+  jobId: string;
+  actorUserId: string;
+  isAdmin?: boolean;
+}): Promise<{ ok: boolean; job?: JobRecord; error?: string; notFound?: boolean }> {
+  if (isSupabaseConfigured()) return sb.sbRefreshJob(input.jobId, input.actorUserId);
+  return mutateLocalStore((store) => {
+    const job = store.jobs.find((j) => j.id === input.jobId);
+    if (!job || (!input.isAdmin && job.company_id !== store.demoEmployerCompanyId)) {
+      return { ok: false, notFound: true, error: "Job not found." };
+    }
+    const decision = decideJobRefresh(job);
+    if (!decision.ok) return { ok: false, error: decision.error };
+    const consumed = consumeDemoCredits(store, job.company_id, decision.credits, `refresh:${job.id}:${Date.now()}`, `Refreshed ${job.title}`);
+    if (!consumed.ok) return { ok: false, error: consumed.error };
+    const now = new Date();
+    job.posted_at = now.toISOString();
+    job.last_seen_at = now.toISOString();
+    job.valid_through = new Date(now.getTime() + APP_CONFIG.paidTier.validityDays * 86_400_000).toISOString();
+    job.status = "live";
+    return { ok: true, job: attachCompany(job, store.companies) };
+  });
+}
+
+export async function getCompanyTeam(userId: string): Promise<{
+  members: CompanyMemberRecord[];
+  myRole: "owner" | "admin" | "recruiter";
+  pendingRequests: TeamJoinRequestRecord[];
+} | null> {
+  if (isSupabaseConfigured()) return sb.sbGetCompanyTeam(userId);
+  const store = await readLocalStore();
+  return {
+    members: [
+      {
+        user_id: "demo-user",
+        full_name: "Demo Owner",
+        email: "demo@example.in",
+        role: "owner",
+        joined_at: store.ledger[0]?.created_at ?? new Date().toISOString(),
+      },
+      ...store.joinRequests
+        .filter((r) => r.company_id === store.demoEmployerCompanyId && r.status === "approved")
+        .map((r) => ({ user_id: r.user_id, full_name: "", email: r.email, role: "recruiter" as const, joined_at: r.created_at })),
+    ],
+    myRole: "owner",
+    pendingRequests: store.joinRequests.filter((r) => r.company_id === store.demoEmployerCompanyId && r.status === "pending"),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Admin billing & ledger audit
+// ---------------------------------------------------------------------------
+
+export interface AdminBillingAudit {
+  invoices: InvoiceRecord[];
+  ledger: CreditLedgerEntry[];
+  companyNames: Record<string, string>;
+  balances: Record<string, number>;
+}
+
+export async function getAdminBillingAudit(): Promise<AdminBillingAudit> {
+  if (isSupabaseConfigured()) return sb.sbGetAdminBillingAudit();
+  const store = await readLocalStore();
+  const companyIds = [...new Set(store.ledger.map((l) => l.company_id))];
+  return {
+    invoices: [...store.invoices].sort((a, b) => b.issued_at.localeCompare(a.issued_at)),
+    ledger: [...store.ledger].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    companyNames: Object.fromEntries(store.companies.map((c) => [c.id, c.name])),
+    balances: Object.fromEntries(companyIds.map((id) => [id, getCreditBalance(store, id, "job")])),
+  };
+}
+
+export type { CompanyVerificationRecord };

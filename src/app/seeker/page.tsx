@@ -8,6 +8,9 @@ import { getSeekerDashboardData } from "@/lib/repository";
 import { SaveJobButton } from "@/components/SaveJobButton";
 import { SeekerControlsClient } from "@/components/SeekerControlsClient";
 import { SeekerComicScene } from "@/components/CartoonMascots";
+import { WithdrawApplicationButton } from "@/components/WithdrawApplicationButton";
+
+const WITHDRAWABLE = new Set(["applied", "viewed", "shortlisted", "interview", "offer"]);
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +34,9 @@ export default async function SeekerDashboardPage() {
           </p>
         </div>
         <div className="relative z-10 flex items-center gap-3">
+          <Link href="/account" className="btn-secondary">
+            My profile
+          </Link>
           <Link href="/jobs" className="btn-primary !bg-[#fde047] !text-[#0b1220]">
             <Search className="w-4 h-4" aria-hidden="true" />
             Browse jobs
@@ -88,6 +94,9 @@ export default async function SeekerDashboardPage() {
                         <span className="block text-[11px] text-slate-500 mt-1 tabular-nums">
                           Updated {new Date(app.status_updated_at).toLocaleDateString("en-IN")}
                         </span>
+                        {WITHDRAWABLE.has(app.status) && (
+                          <WithdrawApplicationButton applicationId={app.id} jobTitle={app.jd_snapshot.title} />
+                        )}
                       </td>
                       <td data-label="Applied" className="text-xs text-slate-600 tabular-nums">
                         {new Date(app.created_at).toLocaleDateString("en-IN")}

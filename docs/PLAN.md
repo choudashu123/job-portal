@@ -3,7 +3,7 @@
 > Source of truth for *what's next*. Any agent may revise this file; keep checklists honest.
 > Legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done. Rules and commands: [`AGENTS.md`](../AGENTS.md).
 
-**Current version:** `v0.2.0` (boss-demo slice) · **Current phase:** Phase 1 service wiring in progress (Supabase staging schema, GitHub, Vercel linked; Resend & `SUPABASE_SECRET_KEY` pending dashboard entry).
+**Current version:** `v0.3.0` (core account & portal flows — see [`PRD_GAP_ANALYSIS.md`](PRD_GAP_ANALYSIS.md)) · **Current phase:** Phase 1 service wiring in progress; **apply `0008_refresh_job.sql` to staging** before testing Refresh (Supabase staging schema, GitHub, Vercel linked; Resend & `SUPABASE_SECRET_KEY` pending dashboard entry).
 
 ---
 
@@ -38,13 +38,13 @@
 - [x] `/api/health` reports `ok: true`, `mode: "production"`, `storage: "postgres"`, `supabase: "ok"`, `resend: "configured"` (`razorpay: "demo"`, `turnstile: "off"`)
 - [ ] Fail-closed demo admin: on deployed hosts without Supabase, `getSessionContext()` must not grant `isAdmin` unless `ALLOW_DEMO_ADMIN=true`
 
-## Phase 2 — Security, data integrity & billing hardening (`0008_hardening_and_ops.sql`)
+## Phase 2 — Security, data integrity & billing hardening (`0009_hardening_and_ops.sql`; `0008` = refresh RPC)
 - [~] `rpc_moderate_job` transition guard + required reject reason (**done in 0006**); credit-forfeiture log on scam rejection (todo)
 - [ ] `rpc_fulfill_razorpay_order`: `v_order.status='paid'` idempotency; human-readable `place_of_supply`
 - [ ] `rpc_submit_job_report`: auto-pause only on ≥3 **unique authenticated** reporters
 - [ ] `rpc_anonymize_seeker_account`: clear `resume_snapshot_path`, notifications, report/join-request emails; sole-owner guard
 - [ ] `rpc_onboard_employer_company`: free-email domain collisions, multi-workspace cooldown bypass, rejected join requests
-- [ ] New RPCs: `rpc_apply_to_job_tx`, `rpc_update_employer_job` (edit), `rpc_refresh_job`, `rpc_refund_order`
+- [~] New RPCs: **`rpc_refresh_job` done (0008)**; edit ships as an optimistic-concurrency service-role update + audit row (single row); `rpc_apply_to_job_tx`, `rpc_refund_order` todo
 - [ ] Tighten PostgREST grants; unique pending index on `company_verifications`
 - [x] Non-public job slugs → 404 unless member/admin; `noindex` for non-indexable; JSON-LD `<`/`>`/`&` escaping
 - [ ] Shared `escapeHtml()` in all email templates (`repository.ts`, `supabase-repo.ts`, `cron/alerts`)
@@ -52,16 +52,19 @@
 - [x] GSTIN state = place-of-supply in `billing/order` + `company/onboard`; checkout auto-syncs state from GSTIN
 - [ ] Verify order ownership in `billing/verify`; retry missing invoice PDF on download
 - [x] Invoice PDF WinAnsi sanitisation + text wrapping; Razorpay merchant title = `APP_CONFIG.appName`
-- [~] Employers can't set `withdrawn` (**done**); block mutating locked (#21+) applicants (todo); validate required screening answers + persist `knockout_passed` on apply (todo)
-- [ ] `/auth/callback` open-redirect + error handling; `LoginForm` OTP `account_core` consent; `/out/[jobId]` `valid_through > now`; demo `getCompanyBySlug` expiry filter; `sbEraseSeekerAccount` error check; PostgREST 1000-row caps; `cron/alerts` pagination
+- [~] Employers can't set `withdrawn` (**done**); block mutating locked (#21+) or seeker-withdrawn applicants (**done v0.3.0**); validate required screening answers + persist `knockout_passed` on apply (todo)
+- [~] **Done v0.3.0:** `/auth/callback` open-redirect (`safeRedirectPath`) + exchange error handling; OTP `account_core` consent (`/api/account/bootstrap`); apply uses verified session email. **Todo:** `/out/[jobId]` `valid_through > now`; demo `getCompanyBySlug` expiry filter; `sbEraseSeekerAccount` error check; PostgREST 1000-row caps; `cron/alerts` pagination
 - [ ] `robots.ts` `/employer`; HSTS + baseline CSP in `next.config.ts`; 7 missing city aliases; per-seeker demo `savedJobIds`; stale module-level `now` in `demo-data.ts`
 
 ## Phase 3 — Phase 1a boss-demo features
-- [~] Employer lifecycle: **Pause / Close / Reopen done** (`PATCH /api/employer/jobs/[id]`); Edit (re-review on title/location) + Refresh (+30d for 1 credit) todo
+- [x] Employer lifecycle: Pause / Close / Reopen (v0.2.0); **Edit** (minor edits live, title/location → re-review, risk re-scored, ≤5 screening Qs) + **Refresh** (+30d for 1 credit, `rpc_refresh_job`) (v0.3.0)
 - [~] Applicants: **screening answers + knockout Pass/Fail badges + pass/fail filter done**; status filter pills, recruiter notes todo
 - [ ] Multi-question screening in `EmployerJobForm` (≤5 Qs: yes_no/text/number), experience, notice, category, bond
-- [~] Seeker: **erasure `<dialog>` + consent keys + error alerts done**; Withdraw application, profile editor, resume manager, `/jobs` filters/sort/pagination todo
-- [~] Admin: **report actions (Reviewing / Dismiss / Remove job + strike), reject-reason selector, JD preview done**; verification evidence + Reject, Add ATS source + run logs, Billing & Ledger Audit tab todo
+- [x] Seeker: erasure dialog (v0.2.0); **`/account` profile editor, resume upload/replace/remove/view, resume-DB opt-in consent, apply prefill, Withdraw application, `/jobs` experience/salary filters + sort + pagination** (v0.3.0)
+- [~] Admin: report actions, reject reasons, JD preview (v0.2.0); **verification evidence + Reject, Billing & Ledger audit tab** (v0.3.0); Add ATS source + run logs, refunds, manual credit grants todo
+- [x] Employer **Team page** (`/employer/team`: members, roles, pending requests) (v0.3.0); remove member / change role todo
+- [ ] Notifications v1: employer new-applicant digest, job expiring 3d/1d, job rejected with reason, seeker "viewed"; in-app `notifications` bell
+- [ ] External apply interstitial + "Did you apply?" tracker entry; applicant notes + status filter pills
 - [ ] Verification UX: pending submissions, copyable DNS TXT/meta, live SSRF-safe verifier, fix "Claim company" link
 
 ## Phase 4 — Python ATS worker fixes (`worker/`)
@@ -71,6 +74,7 @@
 
 ## Phase 5 — Verification, demo & release gate
 - [x] v0.2.0 automated suite green (see handoff log)
+- [x] v0.3.0 automated suite green: 69 tests; migrations 0001→0008 on scratch Postgres 17
 - [ ] Live E2E smoke against staging Supabase + Resend (+ Razorpay test)
 - [ ] **Production stays gated** until owner confirms: `main` merge, `ap-south-1` Supabase, verified Resend domain, live Razorpay, Turnstile
 
@@ -96,3 +100,4 @@
 | 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | see `git log` (v0.2.0 commit) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 53/53 ✅ · `pnpm build` ✅ · worker unittest 5/5 ✅ · migrations 0001→0006 + 0006 rollback/re-apply on scratch Postgres 17 ✅ · HTTP smoke (demo mode) ✅ | Shipped Section 4 slice (lifecycle, knockout badges, report resolution, safety polish, agent kit). **Next:** owner decisions #2–#6; apply 0001–0006 to staging Supabase; Phase 2 `0007`. |
 | 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `bbffa49` + docs commit | Migrations `0001`→`0006` on `jsbcaszcysytakagbyyf` ✅ · RLS + seed + buckets verified ✅ · `get_advisors` checked (`pg_trgm` in `public` warn noted for `0007`) · GitHub `choudashu123/job-portal` pushed ✅ · Vercel `job-portal` (`prj_UHBxOXXcgEBr471gqlWHJ4qQ2IMG`) created & env vars set | Fixed ref typo `jsbcasczcysytakagbyyf`→`jsbcaszcysytakagbyyf`. **Next:** user enters `SUPABASE_SECRET_KEY` + `RESEND_API_KEY` (dashboard/.env.local), grants Vercel GitHub App access to `choudashu123/job-portal`, configures Supabase Auth SMTP + URLs, and promotes admin after first login. |
 | 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `0ec9070` + `0007` commit | Deployed `https://job-portal-mocha-rho-31.vercel.app` ✅ · Migration `0007_service_role_grants` + rollback applied ✅ · `/api/health` = `mode: production`, `storage: postgres`, `supabase: ok`, `resend: configured` ✅ · `get_advisors` unchanged | Caught & fixed missing `service_role` DML/sequence grants from Supabase 2026 opt-in Data API defaults (Phase 2 hardening renumbered `0008`). **Next:** configure Supabase Auth SMTP + redirect URLs, add secrets to Preview/`.env.local` if testing locally, promote `dev@viralinbound.in` after first login, grant Vercel GitHub App access, add Razorpay/Turnstile/Resend DNS later. |
+| 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | v0.3.0 commit (see `git log`) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 69/69 ✅ · `pnpm build` ✅ · worker 5/5 ✅ · migrations 0001→0008 (incl. owner's 0007) on scratch Postgres 17 + `rpc_refresh_job` exercised (credit consume, no-credit / free / non-member errors) + rollback/re-apply ✅ · HTTP smoke (demo) ✅ | PRD v2.0/v2.1 gap audit → `docs/PRD_GAP_ANALYSIS.md`. Built `/account` (profile, resume, resume-DB consent), OTP consent bootstrap, safe login redirects, apply prefill + session email, withdraw, search filters/sort/pagination, job edit + refresh (**0008**), team page, admin billing audit + verification evidence/reject, locked/withdrawn applicant guards. Caught `consents_purpose_check` → purpose `resume_db_visibility`. **Next:** owner applies `0008` to staging; gap-analysis §9 items 2–5. |

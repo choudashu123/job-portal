@@ -63,7 +63,11 @@ export function Header({
   }, [pathname]);
 
   const meta = getInstanceChromeMeta(instance);
-  const links = isAdmin || isDemoMode ? [...BASE_LINKS, { href: "/admin", label: "Admin" }] : BASE_LINKS;
+  const links: Array<{ href: string; label: string }> = [
+    ...BASE_LINKS,
+    ...(isAdmin || isDemoMode ? [{ href: "/admin", label: "Admin" }] : []),
+    ...(userEmail || isDemoMode ? [{ href: "/account", label: "Account" }] : []),
+  ];
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

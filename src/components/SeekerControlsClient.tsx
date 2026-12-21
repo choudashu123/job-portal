@@ -127,7 +127,7 @@ export function SeekerControlsClient({
         </ul>
       </section>
 
-      <section className="surface-card p-6 space-y-4">
+      <section id="privacy" className="surface-card p-6 space-y-4 scroll-mt-24">
         <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
           <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex items-center justify-center">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" />
@@ -140,6 +140,7 @@ export function SeekerControlsClient({
               <strong className="text-slate-900 font-mono">{c.purpose}</strong>
               <span className="block mt-0.5">
                 Notice {c.notice_version} · Granted {new Date(c.given_at).toLocaleDateString("en-IN")}
+                {c.withdrawn_at ? ` · Withdrawn ${new Date(c.withdrawn_at).toLocaleDateString("en-IN")}` : ""}
               </span>
             </li>
           ))}

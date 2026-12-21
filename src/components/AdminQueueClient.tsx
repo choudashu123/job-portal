@@ -4,10 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Ban, Check, CheckCircle2, Eye, Flag, Pause, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { AdminBillingAudit, type AdminBillingAuditData } from "@/components/AdminBillingAudit";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
-import type { CompanyRecord, JobRecord, JobSourceRecord, ReportRecord } from "@/lib/types";
+import type { CompanyRecord, CompanyVerificationRecord, JobRecord, JobSourceRecord, ReportRecord } from "@/lib/types";
 
-type AdminTab = "all" | "moderation" | "companies" | "reports" | "sources";
+type AdminTab = "all" | "moderation" | "companies" | "reports" | "sources" | "billing";
+const POC_METHODS = new Set(["work_email_domain", "dns_txt", "meta_tag", "gst_otp", "penny_drop"]);
 type ReportAction = "reviewing" | "dismiss" | "remove";
 
 const REJECT_REASONS = [
@@ -26,11 +28,15 @@ export function AdminQueueClient({
   pendingCompanies,
   openReports,
   sources,
+  verifications = [],
+  billing = null,
 }: {
   pendingJobs: JobRecord[];
   pendingCompanies: CompanyRecord[];
   openReports: ReportRecord[];
   sources: JobSourceRecord[];
+  verifications?: CompanyVerificationRecord[];
+  billing?: AdminBillingAuditData | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<AdminTab>("all");
@@ -94,18 +100,22 @@ export function AdminQueueClient({
     router.refresh();
   }
 
-  async function actOnCompany(id: string, methods: string[]) {
-    setBusyId(id);
+  async function actOnCompany(company: CompanyRecord, decision: "verified" | "rejected", methods: string[]) {
+    setBusyId(company.id);
     const res = await fetch("/api/admin/moderate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: "company", id, decision: "verified", approvedMethods: methods }),
+      body: JSON.stringify({ kind: "company", id: company.id, decision, approvedMethods: methods }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     setBusyId(null);
     setToast({
       kind: res.ok ? "ok" : "err",
-      text: res.ok ? `Company ${id} verified via ${methods.join(", ")}.` : data.error || "Verification blocked.",
+      text: res.ok
+        ? decision === "verified"
+          ? `${company.name} verified via ${methods.join(", ")}.`
+          : `${company.name} verification rejected.`
+        : data.error || "Verification blocked.",
     });
     router.refresh();
   }
@@ -131,6 +141,7 @@ export function AdminQueueClient({
     { id: "companies", label: "Verification", count: pendingCompanies.length },
     { id: "reports", label: "Reports", count: openReports.length },
     { id: "sources", label: "ATS Sources", count: sources.length },
+    ...(billing ? [{ id: "billing" as const, label: "Billing & Ledger", count: billing.invoices.length }] : []),
   ];
 
   const show = (section: Exclude<AdminTab, "all">) => tab === "all" || tab === section;
@@ -449,7 +460,8 @@ export function AdminQueueClient({
                   <th>Company</th>
                   <th>Status</th>
                   <th>Origin</th>
-                  <th>Proof-of-control actions</th>
+                  <th>Submitted evidence</th>
+                  <th>Decision</th>
                 </tr>
               </thead>
               <tbody>
@@ -483,27 +495,74 @@ export function AdminQueueClient({
                         </span>
                       ) : null}
                     </td>
-                    <td data-label="Proof-of-control actions">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={busyId === c.id}
-                          onClick={() => actOnCompany(c.id, ["cin_record", "linkedin_url"])}
-                          className="btn-secondary !py-1.5 !px-2.5 !text-xs"
-                        >
-                          <ShieldAlert className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                          Test CIN-only (blocked)
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === c.id}
-                          onClick={() => actOnCompany(c.id, ["dns_txt"])}
-                          className="btn-primary !py-1.5 !px-3 !text-xs"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          Verify via DNS TXT
-                        </button>
-                      </div>
+                    <td data-label="Submitted evidence" className="text-xs min-w-[220px]">
+                      {(() => {
+                        const subs = verifications.filter((v) => v.company_id === c.id);
+                        if (subs.length === 0) return <span className="text-slate-400">No submissions yet</span>;
+                        return (
+                          <ul className="space-y-1">
+                            {subs.map((v) => (
+                              <li key={v.id} className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold border ${
+                                    v.is_proof_of_control
+                                      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                      : "bg-slate-50 border-slate-200 text-slate-600"
+                                  }`}
+                                >
+                                  {v.method}
+                                </span>
+                                {v.challenge_token && <code className="text-[10px] text-slate-500">{v.challenge_token}</code>}
+                                {typeof v.evidence?.url === "string" && (
+                                  <span className="text-[10px] text-slate-500 truncate max-w-[160px]">{String(v.evidence.url)}</span>
+                                )}
+                                {typeof v.evidence?.email === "string" && (
+                                  <span className="text-[10px] text-slate-500">{String(v.evidence.email)}</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        );
+                      })()}
+                    </td>
+                    <td data-label="Decision">
+                      {(() => {
+                        const poc = [
+                          ...new Set(
+                            verifications
+                              .filter((v) => v.company_id === c.id && POC_METHODS.has(v.method))
+                              .map((v) => v.method)
+                          ),
+                        ];
+                        const supporting = [
+                          ...new Set(
+                            verifications.filter((v) => v.company_id === c.id && !POC_METHODS.has(v.method)).map((v) => v.method)
+                          ),
+                        ];
+                        return (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busyId === c.id || poc.length === 0}
+                              title={poc.length === 0 ? "Needs at least 1 proof-of-control submission (CIN/GSTIN/LinkedIn alone can't verify)" : undefined}
+                              onClick={() => actOnCompany(c, "verified", [...poc, ...supporting])}
+                              className="btn-primary !py-1.5 !px-3 !text-xs disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                              {poc.length > 0 ? `Verify (${poc.join(", ")})` : "Verify — no proof-of-control"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => actOnCompany(c, "rejected", [])}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1.5 text-xs font-semibold text-red-800 cursor-pointer disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              Reject
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -604,6 +663,7 @@ export function AdminQueueClient({
           </div>
         </section>
       )}
+      {billing && show("billing") && tab === "billing" && <AdminBillingAudit data={billing} />}
     </div>
   );
 }

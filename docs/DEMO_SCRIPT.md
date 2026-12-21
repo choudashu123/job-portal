@@ -35,3 +35,15 @@ To reset demo data, delete `.data/portal-store.json` (or set a fresh `JOB_PORTAL
 - Every rule is enforced **server-side** and mirrored in SQL RPCs (`0006`) for production. It is not just UI.
 - Demo path tested by 53 unit tests. The SQL was verified on a scratch Postgres 17 (apply → exercise → rollback → re-apply).
 - Production stays gated: staging uses eu-west-1, and prod waits for ap-south-1, a verified Resend domain, live Razorpay and Turnstile.
+
+---
+
+## v0.3.0 additions (≈2 min) — core account & portal flows
+
+1. **Account:** open `/account` (header → *Account*). Profile completeness is 86% with "Add: Resume". Upload a resume (demo mode records only the file name), tick **Resume Database** opt-in, then click Save. On `/seeker` → Privacy you'll see `resume_db_visibility` granted; untick and save again to see it withdrawn.
+2. **Apply prefill:** open *Senior Next.js & TypeScript Engineer*. The apply form is prefilled from the profile ("Prefilled from your profile · Edit profile").
+3. **Withdraw:** on `/seeker`, click **Withdraw** then **Confirm withdraw** on the internship application. On the employer's applicants page it shows *Withdrawn by candidate*, and the API refuses any further status change.
+4. **Search:** on `/jobs`, set *Min salary ₹10 LPA+* and *Sort: Salary high → low*. The results narrow and pagination appears when there are more than 20 results.
+5. **Employer edit & refresh:** on `/employer`, click **Edit** on the paid job. Change the salary and it stays live; change the title and it says "back in moderation review". **Refresh (1 credit)** moves a paid job to the top with 30 more days, and the credits card drops by 1. Free posts can't be refreshed; they must be upgraded instead.
+6. **Team:** `/employer/team` lists members with roles, plus pending join requests (owner/admin approval).
+7. **Admin:** the *Verification* queue shows submitted evidence. QuickHire's LinkedIn-only submission can't be verified (the button is disabled), but **Reject** works. The **Billing & Ledger** tab shows invoices with the CGST/SGST/IGST split, the credit ledger and per-company balances.

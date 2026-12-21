@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Clock, ExternalLink, Lock, LogIn, Send, ShieldAlert, Upload } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import type { ApplicationStatus, JobRecord } from "@/lib/types";
+import type { AccountProfile, ApplicationStatus, JobRecord } from "@/lib/types";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 
 const ALLOWED_RESUME_TYPES = new Set([
@@ -20,7 +20,9 @@ export function ApplyPanel({
   userEmail,
   isDemoMode,
   existingApplication = null,
+  profile = null,
 }: {
+  profile?: AccountProfile | null;
   job: JobRecord;
   userId: string | null;
   userEmail: string | null;
@@ -33,12 +35,16 @@ export function ApplyPanel({
   } | null;
 }) {
   const router = useRouter();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState(userEmail && !isDemoMode ? userEmail : "");
-  const [phone, setPhone] = useState("");
-  const [headline, setHeadline] = useState("");
-  const [city, setCity] = useState("");
-  const [notice, setNotice] = useState("15");
+  // Prefilled from the saved account profile (/account); signed-in email is authoritative server-side.
+  const [name, setName] = useState(profile?.full_name ?? "");
+  const [email, setEmail] = useState(userEmail && !isDemoMode ? userEmail : profile?.email ?? "");
+  const [phone, setPhone] = useState(profile?.phone ?? "");
+  const [headline, setHeadline] = useState(profile?.headline ?? "");
+  const [city, setCity] = useState(profile?.city ?? "");
+  const [notice, setNotice] = useState(
+    profile?.notice_period_days !== null && profile?.notice_period_days !== undefined ? String(profile.notice_period_days) : "15"
+  );
+  const savedResumePath = profile?.resume_path ?? null;
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [consent, setConsent] = useState(false);
@@ -92,7 +98,7 @@ export function ApplyPanel({
     setSubmitting(true);
     setResult(null);
 
-    let resumePath: string | null = null;
+    let resumePath: string | null = savedResumePath;
     if (resumeFile && !isDemoMode && userId) {
       if (resumeFile.size > 5 * 1024 * 1024) {
         setSubmitting(false);
@@ -210,7 +216,18 @@ export function ApplyPanel({
           </div>
           <div>
             <label htmlFor="apply-email" className="block text-xs font-semibold text-slate-700 mb-1">Email address *</label>
-            <input id="apply-email" name="seekerEmail" type="email" required autoComplete="email" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} className="field-input" />
+            <input
+              id="apply-email"
+              name="seekerEmail"
+              type="email"
+              required
+              autoComplete="email"
+              spellCheck={false}
+              value={email}
+              readOnly={Boolean(userEmail && !isDemoMode)}
+              onChange={(e) => setEmail(e.target.value)}
+              className="field-input read-only:bg-slate-50 read-only:text-slate-600"
+            />
             <p className="field-error">Enter a valid email address.</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -232,6 +249,14 @@ export function ApplyPanel({
             <input id="apply-headline" name="seekerHeadline" value={headline} onChange={(e) => setHeadline(e.target.value)} className="field-input" placeholder="3 yrs TypeScript, Next.js" />
           </div>
 
+          <p className="text-[11px] text-slate-500">
+            {profile?.full_name ? "Prefilled from your profile. " : ""}
+            <Link href="/account" className="font-semibold text-[var(--accent)] hover:underline">
+              {profile?.full_name ? "Edit profile" : "Save a profile"}
+            </Link>{" "}
+            to apply faster next time.
+          </p>
+
           {!isDemoMode && (
             <div>
               <label htmlFor="apply-resume" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -239,7 +264,13 @@ export function ApplyPanel({
               </label>
               <label htmlFor="apply-resume" className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 cursor-pointer">
                 <Upload className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
-                <span className="truncate">{resumeFile ? resumeFile.name : "Choose PDF, DOC, or DOCX"}</span>
+                <span className="truncate">
+                  {resumeFile
+                    ? resumeFile.name
+                    : savedResumePath
+                      ? `Using your saved resume${profile?.resume_file_name ? ` (${profile.resume_file_name})` : ""} — click to replace`
+                      : "Choose PDF, DOC, or DOCX"}
+                </span>
               </label>
               <input
                 id="apply-resume"

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, Clock, EyeOff, ExternalLink, MapPin, ShieldCheck } from "lucide-react";
 import { getSessionContext, type SessionContext } from "@/lib/auth";
 import { canViewJobPage, isIndexableJob, serializeJsonLd } from "@/lib/job-visibility";
-import { getJobBySlug, getSeekerJobState, isCompanyMember } from "@/lib/repository";
+import { getAccountProfile, getJobBySlug, getSeekerJobState, isCompanyMember } from "@/lib/repository";
 import type { JobRecord } from "@/lib/types";
 import { daysAgoLabel, formatSalaryDisplay } from "@/lib/normalize";
 import { sanitizeJobHtml } from "@/lib/sanitize";
@@ -42,7 +42,10 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
   const acceptingApplications = job.status === "live" && new Date(job.valid_through).getTime() > Date.now();
   const privatePreview = !canViewJobPage(job, { isAdmin: false, isCompanyMember: false });
 
-  const seekerState = await getSeekerJobState(session.userId, job.id);
+  const [seekerState, profile] = await Promise.all([
+    getSeekerJobState(session.userId, job.id),
+    session.userId && job.apply_type === "native" ? getAccountProfile(session.userId, session.email) : Promise.resolve(null),
+  ]);
   const canSave = session.isDemoMode || Boolean(session.userId);
   const safeHtml = sanitizeJobHtml(job.description_html);
   const isVerified = job.company?.verification_status === "verified";
@@ -236,6 +239,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
               userEmail={session.email}
               isDemoMode={session.isDemoMode}
               existingApplication={seekerState.application}
+              profile={profile}
             />
           ) : (
             <div className="surface-card p-6 space-y-2">

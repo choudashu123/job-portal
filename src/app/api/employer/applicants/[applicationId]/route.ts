@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
-import { updateApplicationStatus } from "@/lib/repository";
+import { ApplicationLockedError, updateApplicationStatus } from "@/lib/repository";
 
 const statusSchema = z.object({
   // "withdrawn" is seeker-only; employers can never set it.
@@ -21,7 +21,15 @@ export async function PATCH(
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid application status." }, { status: 400 });
   }
-  const updated = await updateApplicationStatus(applicationId, parsed.data.status, session.userId);
+  let updated;
+  try {
+    updated = await updateApplicationStatus(applicationId, parsed.data.status, session.userId);
+  } catch (err) {
+    if (err instanceof ApplicationLockedError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
+    throw err;
+  }
   if (!updated) return NextResponse.json({ error: "Application not found or unauthorized." }, { status: 404 });
   return NextResponse.json({ application: updated });
 }

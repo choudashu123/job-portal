@@ -46,6 +46,10 @@ src/lib/demo-data.ts     Seed data for demo mode (23 applicants on Free job-2, f
 src/lib/job-lifecycle.ts Employer pause/close/reopen rules (mirrored in SQL rpc_update_employer_job_status)
 src/lib/job-visibility.ts Who may view /jobs/[slug]; indexability; safe JSON-LD serializer
 src/lib/screening.ts     Knockout scoring of screening answers
+src/lib/account.ts       Account/profile validation, resume-path rules, DPDP consent purposes
+src/lib/job-edit.ts      Employer edit (re-review) + refresh rules (mirrored in SQL rpc_refresh_job)
+src/lib/redirect.ts      Client-safe post-login redirect guard
+docs/PRD_GAP_ANALYSIS.md Requirement-by-requirement status vs PRD v2.0 (docs/PRD-v2.0-original.md) and v2.1 (PRD.md)
 src/lib/masking.ts       Server-side Free-tier applicant masking (never CSS blur)
 src/lib/gst.ts, invoice-pdf.ts, pricing.ts  Billing math, GST invoice PDFs, credit packs, Free eligibility
 supabase/migrations/     000N_*.sql, always paired with supabase/rollbacks/000N_*.down.sql

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Pause, Play, XCircle } from "lucide-react";
+import Link from "next/link";
+import { Pause, Pencil, Play, RefreshCw, XCircle } from "lucide-react";
 import { availableEmployerJobActions, type EmployerJobAction } from "@/lib/job-lifecycle";
 import type { JobStatus } from "@/lib/types";
 
@@ -16,16 +17,37 @@ export function EmployerJobActions({
   jobId,
   jobTitle,
   status,
+  isFreePost = false,
+  creditsAvailable = 0,
 }: {
   jobId: string;
   jobTitle: string;
   status: JobStatus;
+  isFreePost?: boolean;
+  creditsAvailable?: number;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<EmployerJobAction | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const actions = availableEmployerJobActions(status);
+  const canEdit = ["draft", "pending_review", "live", "paused"].includes(status);
+  const canRefresh = !isFreePost && (status === "live" || status === "expired");
+  const [refreshing, setRefreshing] = useState(false);
+
+  async function refresh() {
+    setRefreshing(true);
+    setMessage(null);
+    const res = await fetch(`/api/employer/jobs/${encodeURIComponent(jobId)}/refresh`, { method: "POST" }).catch(() => null);
+    const data = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+    setRefreshing(false);
+    if (!res?.ok) {
+      setMessage({ ok: false, text: data?.error || "Refresh failed." });
+      return;
+    }
+    setMessage({ ok: true, text: "Refreshed: moved to the top and live for 30 more days (1 credit used)." });
+    router.refresh();
+  }
 
   async function run(action: EmployerJobAction) {
     if (action === "close" && !confirmClose) {
@@ -55,13 +77,34 @@ export function EmployerJobActions({
     router.refresh();
   }
 
-  if (actions.length === 0 && !message) {
+  if (actions.length === 0 && !canEdit && !canRefresh && !message) {
     return null;
   }
 
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Lifecycle actions for ${jobTitle}`}>
+        {canEdit && (
+          <Link
+            href={`/employer/jobs/${encodeURIComponent(jobId)}/edit`}
+            className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0b1220] bg-white px-2.5 py-1 text-xs font-bold text-slate-800 hover:bg-sky-50"
+          >
+            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+            Edit
+          </Link>
+        )}
+        {canRefresh && (
+          <button
+            type="button"
+            disabled={busy !== null || refreshing || creditsAvailable < 1}
+            title={creditsAvailable < 1 ? "Buy a Job Credit to refresh" : "Use 1 credit: move to top + 30 days"}
+            onClick={refresh}
+            className="inline-flex items-center gap-1 rounded-lg border-2 border-[#0b1220] bg-[#fef9c3] px-2.5 py-1 text-xs font-bold text-slate-900 hover:bg-[#fef08a] disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+            {refreshing ? "Refreshing…" : "Refresh (1 credit)"}
+          </button>
+        )}
         {actions.includes("pause") && (
           <button
             type="button"

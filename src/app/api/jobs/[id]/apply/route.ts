@@ -45,7 +45,8 @@ export async function POST(
     jobId: id,
     seekerId,
     seekerName: parsed.data.seekerName,
-    seekerEmail: parsed.data.seekerEmail,
+    // Signed-in users apply with their verified account email (prevents sending mail to arbitrary addresses).
+    seekerEmail: session.isDemoMode ? parsed.data.seekerEmail : session.email || parsed.data.seekerEmail,
     seekerPhone: parsed.data.seekerPhone,
     seekerHeadline: parsed.data.seekerHeadline,
     seekerCity: parsed.data.seekerCity,

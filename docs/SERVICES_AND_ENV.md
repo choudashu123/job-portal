@@ -38,7 +38,8 @@ The app selects Supabase mode only when **all three** are set: `NEXT_PUBLIC_SUPA
 
 1. Open project `jsbcaszcysytakagbyyf` → SQL Editor (or `supabase db push` after `supabase link`).
 2. Back up (staging is empty today), then apply **in order**: `0001_initial_schema` → `0002_billing_and_ledger` →
-   `0003_rls_and_functions` → `0004_seed_plans` → `0005_production_rpcs` → `0006_job_lifecycle_and_reports`.
+   `0003_rls_and_functions` → `0004_seed_plans` → `0005_production_rpcs` → `0006_job_lifecycle_and_reports` →
+   `0007_service_role_grants` → `0008_refresh_job`.
    Rollbacks live in `supabase/rollbacks/` and run in reverse order.
 3. Auth → Providers: enable Email (OTP 6-digit + magic link); Google OAuth is optional.
 4. Auth → URL Configuration: Site URL = staging URL. Redirect URLs: `http://localhost:3000/auth/callback`,

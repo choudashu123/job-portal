@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Activity, AlertTriangle, Flag, IndianRupee, MousePointerClick } from "lucide-react";
 import { getSessionContext } from "@/lib/auth";
 import { formatInrFromPaise } from "@/lib/gst";
-import { getAdminDashboardData } from "@/lib/repository";
+import { getAdminBillingAudit, getAdminDashboardData } from "@/lib/repository";
 import { AdminQueueClient } from "@/components/AdminQueueClient";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export default async function AdminPage() {
     );
   }
 
-  const data = await getAdminDashboardData();
+  const [data, billing] = await Promise.all([getAdminDashboardData(), getAdminBillingAudit()]);
 
   const kpis = [
     {
@@ -100,6 +100,8 @@ export default async function AdminPage() {
         pendingCompanies={data.pendingCompanies}
         openReports={data.openReports}
         sources={data.sources}
+        verifications={data.verifications}
+        billing={billing}
       />
     </div>
   );

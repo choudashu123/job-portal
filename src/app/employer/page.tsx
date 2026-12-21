@@ -83,6 +83,10 @@ export default async function EmployerDashboardPage() {
           <Link href="/employer/verify" className="btn-secondary">
             Verification
           </Link>
+          <Link href="/employer/team" className="btn-secondary">
+            <Users className="w-4 h-4" aria-hidden="true" />
+            Team
+          </Link>
           <Link href="/employer/billing" className="btn-secondary">
             <CreditCard className="w-4 h-4" aria-hidden="true" />
             Billing &amp; Credits
@@ -183,7 +187,7 @@ export default async function EmployerDashboardPage() {
                     </th>
                     <td data-label="Tier">
                       {job.is_free_post ? (
-                        <span className="text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5">
+                        <span className="text-xs font-semibold rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-0.5 whitespace-nowrap">
                           Free (cap {job.visible_applicants_cap ?? 20})
                         </span>
                       ) : (
@@ -213,7 +217,13 @@ export default async function EmployerDashboardPage() {
                         <Link href={`/employer/jobs/${job.id}/applicants`} className="btn-secondary !py-1.5 !px-3 !text-xs">
                           Manage applicants
                         </Link>
-                        <EmployerJobActions jobId={job.id} jobTitle={job.title} status={job.status} />
+                        <EmployerJobActions
+                          jobId={job.id}
+                          jobTitle={job.title}
+                          status={job.status}
+                          isFreePost={job.is_free_post}
+                          creditsAvailable={data.creditsAvailable}
+                        />
                       </div>
                     </td>
                   </tr>

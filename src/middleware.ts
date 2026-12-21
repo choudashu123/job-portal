@@ -9,7 +9,7 @@ import {
   resolveAppInstance,
 } from "@/lib/instance";
 
-const PROTECTED_PREFIXES = ["/seeker", "/employer", "/admin"];
+const PROTECTED_PREFIXES = ["/seeker", "/employer", "/admin", "/account"];
 
 export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;

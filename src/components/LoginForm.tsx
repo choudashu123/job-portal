@@ -7,6 +7,7 @@ import { CheckCircle2, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { applyClientInstance } from "@/components/CartoonMascots";
+import { safeRedirectPath } from "@/lib/redirect";
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
@@ -18,7 +19,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
-  const safeNext = nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/seeker";
+  const safeNext = safeRedirectPath(nextPath);
   const isEmployerFlow = safeNext.startsWith("/employer");
 
   async function sendOtp(e: React.FormEvent) {
@@ -68,6 +69,8 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
       setFeedback({ kind: "err", text: error.message });
       return;
     }
+    // OTP sign-in skips /auth/callback, so record the DPDP account_core consent explicitly.
+    await fetch("/api/account/bootstrap", { method: "POST" }).catch(() => undefined);
     router.push(safeNext);
     router.refresh();
   }

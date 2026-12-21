@@ -88,3 +88,6 @@ export function buildAttributedOutUrl(applyUrl: string, appNameSlug: string): st
   }
   return safe.toString();
 }
+
+
+export { safeRedirectPath } from "@/lib/redirect";

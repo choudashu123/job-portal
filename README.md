@@ -1,19 +1,21 @@
 # India Job Portal (PRD v2.1 + Phase 1a Implementation)
 
-Clean, solo-operator-ready build matching the patched [PRD.md](./PRD.md) (`v2.1`). Current release: **v0.2.0**.
+Clean, solo-operator-ready build matching the patched [PRD.md](./PRD.md) (`v2.1`). Current release: **v0.3.0**.
 
 > **Agents / contributors start here:** [`AGENTS.md`](./AGENTS.md) (rules, commands, architecture, Definition of Done) →
 > [`docs/PLAN.md`](./docs/PLAN.md) (live plan + handoff log) → [`docs/SERVICES_AND_ENV.md`](./docs/SERVICES_AND_ENV.md)
-> (service wiring, no secrets) → [`docs/DEMO_SCRIPT.md`](./docs/DEMO_SCRIPT.md) (5-minute demo).
+> (service wiring, no secrets) → [`docs/DEMO_SCRIPT.md`](./docs/DEMO_SCRIPT.md) (5-minute demo) →
+> [`docs/PRD_GAP_ANALYSIS.md`](./docs/PRD_GAP_ANALYSIS.md) (PRD requirement-by-requirement status). Original spec: [`docs/PRD-v2.0-original.md`](./docs/PRD-v2.0-original.md); build spec: [`PRD.md`](./PRD.md) (v2.1).
 
 ## What's Inside
 
 - **`PRD.md`** — Patched v2.1 specification fixing all v2.0 blockers (configurable GST state/owner, proof-of-control verification, pending team join requests, multi-bucket ledger `grant_id` FK, versioned entitlements, DPDP Rule 6/7, NFRs, unit economics, GTM, Phase 1a/1b split).
-- **`supabase/migrations/` & `supabase/rollbacks/`** — 6 paired Postgres migrations (`0001`–`0006`) + exact `.down.sql` rollbacks (RLS enabled on every `public` table, `private` schema `SECURITY DEFINER` helpers, multi-bucket FIFO `consume_credits_tx`, atomic `<=16`-char GST FY invoice series, `UNIQUE(job_id, seeker_id)` + `jd_snapshot`, `FOR UPDATE` locks).
+- **`supabase/migrations/` & `supabase/rollbacks/`** — 8 paired Postgres migrations (`0001`–`0008`) + exact `.down.sql` rollbacks (RLS enabled on every `public` table, `private` schema `SECURITY DEFINER` helpers, multi-bucket FIFO `consume_credits_tx`, atomic `<=16`-char GST FY invoice series, `UNIQUE(job_id, seeker_id)` + `jd_snapshot`, `FOR UPDATE` locks).
 - **`src/`** — Next.js 15 App Router + TypeScript + Tailwind v4 web app with:
   - Seeker discovery, filters, city alias normalization, safe `/out/[jobId]` attribution redirect, `JobPosting` JSON-LD **only** for native employer-posted jobs (`noindex, follow` on external ATS listings), native apply with knockout screening Qs + JD snapshot, scam reporting (`<dialog closedby="any">`), daily alerts, DPDP data export/erasure.
   - Employer dashboard, proof-of-control verification, pending team join requests, job posting with automated fake-job risk score, applicant pipeline with **server-side** Free-tier masking (first **20** visible, contacts stripped from JSON), Razorpay Orders checkout (Phase 1a credit packs: ₹499 / ₹1,299 / ₹3,999 + 18% GST), GST PDF invoices (`pdf-lib`), Phase 1b preview.
-  - Employer job lifecycle (Pause / Close / Reopen with server-enforced transitions) and applicant knockout Pass/Fail badges with screening answers.
+  - Accounts: `/account` profile + seeker profile + private resume management + DPDP resume-DB opt-in; apply prefilled from profile; seekers can withdraw applications; search filters for experience/salary with sort + pagination.
+  - Employer job lifecycle (Edit with re-review rules, Refresh for 1 credit, Pause / Close / Reopen with server-enforced transitions), team page and applicant knockout Pass/Fail badges with screening answers.
   - Solo-operator Admin console (risk-sorted moderation queue with required reject reasons + JD preview, actionable scam reports — Reviewing / Dismiss / Remove job + strike, proof-of-control guardrail test, ATS import source toggles).
 - **`worker/`** — Standalone Python VPS ATS import engine (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Keka, `schema.org/JobPosting`, SSRF DNS/IP blocker, strict India filter rejecting Indiana/Pakistan, DPDP PII cleaner, dedupe precedence, Recruitee unauthenticated disabled ahead of 10 Feb 2027 deadline).
 
@@ -38,7 +40,7 @@ Without Supabase/Razorpay env vars, the app runs in **clearly labeled local prev
 ## Connect Supabase & Razorpay
 
 1. Copy `.env.example` to `.env.local` and set your legal entity, `BILLING_STATE_CODE` (`10` Bihar, `29` Karnataka, etc.), Supabase keys (`ap-south-1` Mumbai), Razorpay keys, Resend keys (split `mail.` vs `alerts.` subdomains), and `ADMIN_EMAILS`.
-2. Apply migrations in order (`0001` → `0006`) via Supabase CLI or SQL Editor (**never apply to production without explicit review/backup**). Each has an exact rollback in `supabase/rollbacks/`. Full runbook: [`docs/SERVICES_AND_ENV.md`](./docs/SERVICES_AND_ENV.md).
+2. Apply migrations in order (`0001` → `0008`) via Supabase CLI or SQL Editor (**never apply to production without explicit review/backup**). Each has an exact rollback in `supabase/rollbacks/`. Full runbook: [`docs/SERVICES_AND_ENV.md`](./docs/SERVICES_AND_ENV.md).
 3. Run the Python import worker tests and dry-run:
 
 ```bash

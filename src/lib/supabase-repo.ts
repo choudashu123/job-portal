@@ -10,10 +10,14 @@ import { calculateRequiredJobCredits, checkFreePostEligibility, getCreditPackByC
 import { assessJobRisk } from "@/lib/risk-score";
 import { sanitizeJobHtml, stripHtmlToText } from "@/lib/sanitize";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { DPDP_PURPOSES, emptyAccountProfile, isValidResumePath, type AccountProfileUpdate } from "@/lib/account";
 import type {
+  AccountProfile,
   ApplicationRecord,
   ApplicationStatus,
+  CompanyMemberRecord,
   CompanyRecord,
+  CompanyVerificationRecord,
   CreditLedgerEntry,
   EmploymentType,
   InvoiceRecord,
@@ -29,6 +33,9 @@ import type {
   WorkMode,
 } from "@/lib/types";
 import { extractDomainFromWebsite, shouldRequireJoinApproval, validateVerificationSubmission } from "@/lib/verification";
+
+/** Thrown when an employer tries to change an application they may not touch (withdrawn / locked #21+). */
+export class ApplicationLockedError extends Error {}
 
 function requireAdminDb() {
   const admin = createSupabaseAdminClient();
@@ -552,12 +559,21 @@ export async function sbUpdateApplicationStatus(
   const db = requireAdminDb();
   const { data: appRow } = await db
     .from("applications")
-    .select("*, job:jobs(id, title, company_id, company:companies(name)), profile:profiles(full_name, email)")
+    .select(
+      "*, job:jobs(id, title, company_id, is_free_post, visible_applicants_cap, company:companies(name)), profile:profiles(full_name, email)"
+    )
     .eq("id", applicationId)
     .maybeSingle();
 
   if (!appRow || !appRow.job) return null;
-  const job = appRow.job as unknown as { id: string; title: string; company_id: string; company?: { name: string } };
+  const job = appRow.job as unknown as {
+    id: string;
+    title: string;
+    company_id: string;
+    is_free_post: boolean;
+    visible_applicants_cap: number | null;
+    company?: { name: string };
+  };
 
   const { data: member } = await db
     .from("company_members")
@@ -566,6 +582,21 @@ export async function sbUpdateApplicationStatus(
     .eq("user_id", actorUserId)
     .maybeSingle();
   if (!member) return null;
+
+  if (appRow.status === "withdrawn") {
+    throw new ApplicationLockedError("The candidate withdrew this application; its status can't be changed.");
+  }
+  if (job.is_free_post) {
+    const cap = job.visible_applicants_cap ?? APP_CONFIG.freeTier.visibleApplicants;
+    const { count: earlier } = await db
+      .from("applications")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", job.id)
+      .lt("created_at", String(appRow.created_at));
+    if ((earlier ?? 0) >= cap) {
+      throw new ApplicationLockedError(`Applicant is locked beyond #${cap} on a Free post. Upgrade the job to manage them.`);
+    }
+  }
 
   const nowIso = new Date().toISOString();
   const updatePayload: Record<string, unknown> = {
@@ -1246,4 +1277,359 @@ export async function sbToggleImportSource(sourceId: string, active: boolean) {
     .maybeSingle();
   if (error || !data) return null;
   return data as unknown as JobSourceRecord;
+}
+
+// ---------------------------------------------------------------------------
+// v0.3.0 — Account, withdraw, search, job edit/refresh, team, admin audit
+// ---------------------------------------------------------------------------
+
+export async function sbEnsureAccountConsent(userId: string): Promise<void> {
+  const db = requireAdminDb();
+  const { count } = await db
+    .from("consents")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("purpose", DPDP_PURPOSES.accountCore)
+    .is("withdrawn_at", null);
+  if (!count) {
+    await db.from("consents").insert({
+      user_id: userId,
+      purpose: DPDP_PURPOSES.accountCore,
+      notice_version: APP_CONFIG.noticeVersion,
+    });
+  }
+}
+
+export async function sbGetAccountProfile(userId: string, email: string): Promise<AccountProfile> {
+  const db = requireAdminDb();
+  const [{ data: p }, { data: sp }] = await Promise.all([
+    db.from("profiles").select("full_name, email, phone, city, updated_at").eq("id", userId).maybeSingle(),
+    db.from("seeker_profiles").select("*").eq("user_id", userId).maybeSingle(),
+  ]);
+  const base = emptyAccountProfile(userId, String(p?.email || email || ""));
+  return {
+    ...base,
+    full_name: String(p?.full_name || ""),
+    phone: (p?.phone as string | null) ?? null,
+    city: (p?.city as string | null) ?? (sp?.current_city as string | null) ?? null,
+    headline: String(sp?.headline || ""),
+    experience_years: Number(sp?.experience_years || 0),
+    skills: (sp?.skills as string[] | null) ?? [],
+    preferred_cities: (sp?.preferred_cities as string[] | null) ?? [],
+    notice_period_days: (sp?.notice_period_days as number | null) ?? null,
+    current_ctc_inr: sp?.current_ctc_inr != null ? Number(sp.current_ctc_inr) : null,
+    expected_ctc_inr: sp?.expected_ctc_inr != null ? Number(sp.expected_ctc_inr) : null,
+    highest_degree: (sp?.highest_degree as string | null) ?? null,
+    resume_path: (sp?.resume_path as string | null) ?? null,
+    resume_file_name: null,
+    db_visibility_opt_in: Boolean(sp?.db_visibility_opt_in),
+    updated_at: (sp?.updated_at as string | null) ?? (p?.updated_at as string | null) ?? null,
+  };
+}
+
+export async function sbUpdateAccountProfile(
+  userId: string,
+  email: string,
+  input: AccountProfileUpdate
+): Promise<{ ok: boolean; profile?: AccountProfile; error?: string }> {
+  const db = requireAdminDb();
+  const before = await sbGetAccountProfile(userId, email);
+
+  const { error: pErr } = await db
+    .from("profiles")
+    .update({ full_name: input.fullName, phone: input.phone, city: input.city })
+    .eq("id", userId);
+  if (pErr) return { ok: false, error: pErr.message };
+
+  const { error: spErr } = await db.from("seeker_profiles").upsert(
+    {
+      user_id: userId,
+      headline: input.headline,
+      experience_years: input.experienceYears,
+      skills: input.skills,
+      current_city: input.city,
+      preferred_cities: input.preferredCities,
+      notice_period_days: input.noticePeriodDays,
+      current_ctc_inr: input.currentCtcInr,
+      expected_ctc_inr: input.expectedCtcInr,
+      highest_degree: input.highestDegree,
+      db_visibility_opt_in: input.dbVisibilityOptIn,
+    },
+    { onConflict: "user_id" }
+  );
+  if (spErr) return { ok: false, error: spErr.message };
+
+  // DPDP Rule 3: granular, itemised consent records for the optional resume-database purpose
+  if (input.dbVisibilityOptIn && !before.db_visibility_opt_in) {
+    await db.from("consents").insert({
+      user_id: userId,
+      purpose: DPDP_PURPOSES.resumeDatabase,
+      notice_version: APP_CONFIG.noticeVersion,
+    });
+  } else if (!input.dbVisibilityOptIn && before.db_visibility_opt_in) {
+    await db
+      .from("consents")
+      .update({ withdrawn_at: new Date().toISOString() })
+      .eq("user_id", userId)
+      .eq("purpose", DPDP_PURPOSES.resumeDatabase)
+      .is("withdrawn_at", null);
+  }
+
+  return { ok: true, profile: await sbGetAccountProfile(userId, email) };
+}
+
+export async function sbSetResume(
+  userId: string,
+  path: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  const db = requireAdminDb();
+  if (path !== null && !isValidResumePath(userId, path)) {
+    return { ok: false, error: "Invalid resume storage path." };
+  }
+  if (path) {
+    // The browser uploaded the object with the user's own session (storage RLS); confirm it exists.
+    const folder = path.split("/")[0];
+    const fileName = path.slice(folder.length + 1);
+    const { data: listed } = await db.storage.from("resumes").list(folder, { search: fileName, limit: 1 });
+    if (!listed || !listed.some((f) => f.name === fileName)) {
+      return { ok: false, error: "Uploaded resume not found. Please upload again." };
+    }
+  }
+
+  const { data: current } = await db.from("seeker_profiles").select("resume_path").eq("user_id", userId).maybeSingle();
+  const { error } = await db
+    .from("seeker_profiles")
+    .upsert({ user_id: userId, resume_path: path }, { onConflict: "user_id" });
+  if (error) return { ok: false, error: error.message };
+
+  // Delete the previous file unless an application still references it (employers keep their snapshot).
+  const oldPath = (current?.resume_path as string | null) ?? null;
+  if (oldPath && oldPath !== path) {
+    const { count } = await db
+      .from("applications")
+      .select("id", { count: "exact", head: true })
+      .eq("resume_snapshot_path", oldPath);
+    if (!count) await db.storage.from("resumes").remove([oldPath]);
+  }
+  return { ok: true };
+}
+
+export async function sbGetResumeSignedUrl(userId: string): Promise<string | null> {
+  const db = requireAdminDb();
+  const { data } = await db.from("seeker_profiles").select("resume_path").eq("user_id", userId).maybeSingle();
+  const path = (data?.resume_path as string | null) ?? null;
+  if (!path) return null;
+  const { data: signed } = await db.storage.from("resumes").createSignedUrl(path, 60);
+  return signed?.signedUrl ?? null;
+}
+
+const WITHDRAWABLE: ApplicationStatus[] = ["applied", "viewed", "shortlisted", "interview", "offer"];
+
+export async function sbWithdrawApplication(
+  applicationId: string,
+  userId: string
+): Promise<{ ok: boolean; status?: ApplicationStatus; error?: string; notFound?: boolean }> {
+  const db = requireAdminDb();
+  const { data: updated, error } = await db
+    .from("applications")
+    .update({ status: "withdrawn", status_updated_at: new Date().toISOString() })
+    .eq("id", applicationId)
+    .eq("seeker_id", userId)
+    .in("status", WITHDRAWABLE)
+    .select("id, status")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (updated) return { ok: true, status: "withdrawn" };
+
+  const { data: existing } = await db
+    .from("applications")
+    .select("status")
+    .eq("id", applicationId)
+    .eq("seeker_id", userId)
+    .maybeSingle();
+  if (!existing) return { ok: false, notFound: true, error: "Application not found." };
+  return { ok: false, error: `This application is already ${existing.status} and can't be withdrawn.` };
+}
+
+export async function sbSearchLiveJobs(params: {
+  q?: string;
+  city?: string;
+  work_mode?: string;
+  employment_type?: string;
+  source?: "all" | "employer" | "imported";
+  posted_within?: number;
+  experience?: number;
+  min_salary_inr?: number;
+  sort?: "newest" | "salary";
+  page: number;
+  pageSize: number;
+}): Promise<{ jobs: JobRecord[]; total: number }> {
+  const db = requireAdminDb();
+  let query = db
+    .from("jobs")
+    .select("*, company:companies(*)", { count: "exact" })
+    .eq("status", "live")
+    .gt("valid_through", new Date().toISOString());
+
+  if (params.city) query = query.ilike("primary_city", normalizeCity(params.city).city);
+  if (params.work_mode) query = query.eq("work_mode", params.work_mode);
+  if (params.employment_type) query = query.eq("employment_type", params.employment_type);
+  if (params.source === "employer") query = query.eq("apply_type", "native");
+  if (params.source === "imported") query = query.eq("apply_type", "external");
+  if (params.posted_within && params.posted_within > 0) {
+    query = query.gte("posted_at", new Date(Date.now() - params.posted_within * 86_400_000).toISOString());
+  }
+  if (typeof params.experience === "number") query = query.lte("experience_min", params.experience);
+  if (params.min_salary_inr && params.min_salary_inr > 0) query = query.gte("salary_annual_inr_max", params.min_salary_inr);
+  if (params.q && params.q.trim()) query = query.textSearch("search_tsv", params.q.trim(), { type: "websearch" });
+
+  if (params.sort === "salary") {
+    query = query.order("salary_annual_inr_max", { ascending: false, nullsFirst: false });
+  } else {
+    query = query.order("featured_until", { ascending: false, nullsFirst: false });
+  }
+  query = query.order("posted_at", { ascending: false });
+
+  const from = (params.page - 1) * params.pageSize;
+  const { data, error, count } = await query.range(from, from + params.pageSize - 1);
+  if (error) throw new Error(error.message);
+  return { jobs: (data || []) as unknown as JobRecord[], total: count ?? 0 };
+}
+
+export async function sbUpdateEmployerJob(
+  jobId: string,
+  actorUserId: string,
+  patch: {
+    expectedStatus: JobRecord["status"];
+    nextStatus: JobRecord["status"];
+    fields: Record<string, unknown>;
+    requiresReview: boolean;
+  }
+): Promise<{ ok: boolean; job?: JobRecord; error?: string }> {
+  const db = requireAdminDb();
+  const { data, error } = await db
+    .from("jobs")
+    .update({ ...patch.fields, status: patch.nextStatus })
+    .eq("id", jobId)
+    .eq("status", patch.expectedStatus) // optimistic concurrency: fails if status changed meanwhile
+    .select("*, company:companies(*)")
+    .maybeSingle();
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "This job changed while you were editing. Reload and try again." };
+
+  await db.from("audit_log").insert({
+    actor_id: actorUserId,
+    actor_role: "employer",
+    action: "job.edit",
+    entity_type: "job",
+    entity_id: jobId,
+    after_state: { from: patch.expectedStatus, to: patch.nextStatus, requires_review: patch.requiresReview },
+  });
+  return { ok: true, job: data as unknown as JobRecord };
+}
+
+export async function sbGetJobForMember(jobId: string, userId: string): Promise<JobRecord | null> {
+  const db = requireAdminDb();
+  const { data } = await db.from("jobs").select("*, company:companies(*)").eq("id", jobId).maybeSingle();
+  if (!data) return null;
+  const member = await sbIsCompanyMember(userId, String(data.company_id));
+  return member ? (data as unknown as JobRecord) : null;
+}
+
+export async function sbRefreshJob(
+  jobId: string,
+  actorUserId: string
+): Promise<{ ok: boolean; job?: JobRecord; error?: string; notFound?: boolean }> {
+  const db = requireAdminDb();
+  const { data: jobRow } = await db.from("jobs").select("id, company_id").eq("id", jobId).maybeSingle();
+  if (!jobRow || !(await sbIsCompanyMember(actorUserId, String(jobRow.company_id)))) {
+    return { ok: false, notFound: true, error: "Job not found." };
+  }
+  const { data, error } = await db.rpc("rpc_refresh_job", {
+    p_job_id: jobId,
+    p_company_id: jobRow.company_id,
+    p_actor_id: actorUserId,
+  });
+  if (error) {
+    if (/function .*rpc_refresh_job/i.test(error.message)) {
+      return { ok: false, error: "Refresh is not enabled yet: apply migration 0008_refresh_job.sql." };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, job: data as unknown as JobRecord };
+}
+
+export async function sbGetCompanyTeam(userId: string): Promise<{
+  members: CompanyMemberRecord[];
+  myRole: "owner" | "admin" | "recruiter";
+  pendingRequests: TeamJoinRequestRecord[];
+} | null> {
+  const db = requireAdminDb();
+  const membership = await sbGetUserCompanyMembership(userId);
+  if (!membership) return null;
+  const [{ data: rows }, { data: reqs }] = await Promise.all([
+    db
+      .from("company_members")
+      .select("user_id, role, created_at, profile:profiles(full_name, email)")
+      .eq("company_id", membership.company.id)
+      .order("created_at", { ascending: true }),
+    db
+      .from("team_join_requests")
+      .select("*")
+      .eq("company_id", membership.company.id)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
+  ]);
+  const members: CompanyMemberRecord[] = (rows || []).map((r: Record<string, unknown>) => {
+    const prof = (r.profile as { full_name?: string; email?: string } | null) ?? {};
+    return {
+      user_id: String(r.user_id),
+      full_name: String(prof.full_name || ""),
+      email: String(prof.email || ""),
+      role: r.role as CompanyMemberRecord["role"],
+      joined_at: String(r.created_at),
+    };
+  });
+  return {
+    members,
+    myRole: membership.memberRole,
+    pendingRequests: (reqs || []) as unknown as TeamJoinRequestRecord[],
+  };
+}
+
+export async function sbGetAdminBillingAudit() {
+  const db = requireAdminDb();
+  const [{ data: invoiceRows }, { data: ledgerRows }, { data: companyRows }] = await Promise.all([
+    db.from("invoices").select("*").order("issued_at", { ascending: false }).limit(200),
+    db.from("credit_ledger").select("*").order("created_at", { ascending: false }).limit(500),
+    db.from("companies").select("id, name"),
+  ]);
+  const names = new Map((companyRows || []).map((c) => [String(c.id), String(c.name)]));
+  return {
+    invoices: (invoiceRows || []).map((r) => mapDbInvoice(r as Record<string, unknown>)),
+    ledger: (ledgerRows || []) as unknown as CreditLedgerEntry[],
+    companyNames: Object.fromEntries(names),
+    balances: Object.fromEntries(
+      [...new Set((ledgerRows || []).map((l) => String(l.company_id)))].map((cid) => [
+        cid,
+        computeActiveLedgerBalance(
+          ((ledgerRows || []) as unknown as CreditLedgerEntry[]).filter((l) => l.company_id === cid),
+          "job"
+        ),
+      ])
+    ) as Record<string, number>,
+  };
+}
+
+export async function sbGetPendingVerifications(companyIds: string[]): Promise<CompanyVerificationRecord[]> {
+  if (companyIds.length === 0) return [];
+  const db = requireAdminDb();
+  const { data } = await db
+    .from("company_verifications")
+    .select("id, company_id, method, is_proof_of_control, evidence, challenge_token, status, created_at")
+    .in("company_id", companyIds)
+    .eq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(300);
+  return (data || []) as unknown as CompanyVerificationRecord[];
 }

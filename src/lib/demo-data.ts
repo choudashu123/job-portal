@@ -1,5 +1,7 @@
 import type {
+  AccountProfile,
   ApplicationRecord,
+  CompanyVerificationRecord,
   CompanyRecord,
   CreditLedgerEntry,
   InvoiceRecord,
@@ -32,6 +34,9 @@ export interface DemoStore {
   demoEmployerCompanyId: string;
   demoSeekerId: string;
   consents: Array<{ user_id: string; purpose: string; notice_version: string; given_at: string; withdrawn_at: string | null }>;
+  /** Keyed by seeker id (demo-seeker-1 for the demo session). */
+  accountProfiles: Record<string, AccountProfile>;
+  verifications: CompanyVerificationRecord[];
 }
 
 export function createInitialDemoStore(): DemoStore {
@@ -688,6 +693,40 @@ export function createInitialDemoStore(): DemoStore {
     invoiceSeq: 1,
     demoEmployerCompanyId: "cmp-kestrel",
     demoSeekerId: "demo-seeker-1",
+    accountProfiles: {
+      "demo-seeker-1": {
+        user_id: "demo-seeker-1",
+        email: "ananya.verma@example.in",
+        full_name: "Ananya Verma",
+        phone: "+91 98765 10000",
+        city: "Bengaluru",
+        headline: "B.Tech CS · Node.js & SQL",
+        experience_years: 1,
+        skills: ["Node.js", "TypeScript", "PostgreSQL"],
+        preferred_cities: ["Bengaluru", "Remote"],
+        notice_period_days: 15,
+        current_ctc_inr: null,
+        expected_ctc_inr: 900_000,
+        highest_degree: "B.Tech (Computer Science)",
+        resume_path: null,
+        resume_file_name: null,
+        db_visibility_opt_in: false,
+        updated_at: daysAgo(10),
+      },
+    },
+    verifications: [
+      {
+        // Supporting identifier only — demonstrates the proof-of-control guardrail in the admin queue
+        id: "ver-1",
+        company_id: "cmp-sketchy",
+        method: "linkedin_url",
+        is_proof_of_control: false,
+        evidence: { url: "https://www.linkedin.com/company/quickhire-consultants" },
+        challenge_token: null,
+        status: "pending",
+        created_at: daysAgo(1),
+      },
+    ],
     consents: [
       {
         user_id: "demo-seeker-1",

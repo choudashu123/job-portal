@@ -90,6 +90,8 @@ function ensureNormalizedStore(raw: DemoStore): DemoStore {
     savedJobIds: Array.isArray(raw.savedJobIds) ? raw.savedJobIds : defaults.savedJobIds,
     externalClicks: Array.isArray(raw.externalClicks) ? raw.externalClicks : [],
     consents: Array.isArray(raw.consents) ? raw.consents : defaults.consents,
+    accountProfiles: raw.accountProfiles && typeof raw.accountProfiles === "object" ? raw.accountProfiles : defaults.accountProfiles,
+    verifications: Array.isArray(raw.verifications) ? raw.verifications : defaults.verifications,
   };
 }
 

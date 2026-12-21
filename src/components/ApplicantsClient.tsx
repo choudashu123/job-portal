@@ -239,6 +239,10 @@ export function ApplicantsClient({
                 <td data-label="Pipeline status">
                   {a.locked ? (
                     <span className="text-xs text-slate-400">—</span>
+                  ) : a.status === "withdrawn" ? (
+                    <span className="inline-block rounded-full bg-slate-100 border border-slate-300 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      Withdrawn by candidate
+                    </span>
                   ) : (
                     <select
                       aria-label={`Status for ${a.seeker_name}`}

@@ -247,3 +247,45 @@ export interface JobAlertRecord {
   unsubscribe_token: string;
   created_at: string;
 }
+
+/** Combined account view: profiles + seeker_profiles (one row each per auth user). */
+export interface AccountProfile {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  city: string | null;
+  headline: string;
+  experience_years: number;
+  skills: string[];
+  preferred_cities: string[];
+  notice_period_days: number | null;
+  current_ctc_inr: number | null;
+  expected_ctc_inr: number | null;
+  highest_degree: string | null;
+  /** Private storage key `<user_id>/<uuid>.<ext>`; never a public URL. */
+  resume_path: string | null;
+  resume_file_name: string | null;
+  /** DPDP opt-in for the (Phase 1b) resume database. Default false. */
+  db_visibility_opt_in: boolean;
+  updated_at: string | null;
+}
+
+export interface CompanyVerificationRecord {
+  id: string;
+  company_id: string;
+  method: VerificationMethod;
+  is_proof_of_control: boolean;
+  evidence: Record<string, unknown>;
+  challenge_token: string | null;
+  status: VerificationStatus;
+  created_at: string;
+}
+
+export interface CompanyMemberRecord {
+  user_id: string;
+  full_name: string;
+  email: string;
+  role: "owner" | "admin" | "recruiter";
+  joined_at: string;
+}

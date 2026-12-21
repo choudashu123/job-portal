@@ -1,37 +1,24 @@
 import { NextResponse } from "next/server";
-import { APP_CONFIG } from "@/lib/config";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { ensureAccountConsent } from "@/lib/repository";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { safeRedirectPath } from "@/lib/redirect";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") || "/seeker";
-  // Prevent open redirect after login: allow relative paths only
-  const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/seeker";
+  // Prevent open redirect after login: same-origin paths only (blocks //evil.com and /\evil.com)
+  const safeNext = safeRedirectPath(searchParams.get("next"));
 
   if (code) {
     const supabase = await createSupabaseServerClient();
     if (supabase) {
-      const { data } = await supabase.auth.exchangeCodeForSession(code);
-      if (data.user) {
-        const admin = createSupabaseAdminClient();
-        if (admin) {
-          const { count } = await admin
-            .from("consents")
-            .select("*", { count: "exact", head: true })
-            .eq("user_id", data.user.id)
-            .eq("purpose", "account_core")
-            .is("withdrawn_at", null);
-          if (!count) {
-            await admin.from("consents").insert({
-              user_id: data.user.id,
-              purpose: "account_core",
-              notice_version: APP_CONFIG.noticeVersion,
-            });
-          }
-        }
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error || !data.user) {
+        return NextResponse.redirect(
+          `${origin}/login?error=${encodeURIComponent("Sign-in link expired or already used. Request a new code.")}&next=${encodeURIComponent(safeNext)}`
+        );
       }
+      await ensureAccountConsent(data.user.id);
     }
   }
   return NextResponse.redirect(`${origin}${safeNext}`);
