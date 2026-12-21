@@ -28,17 +28,17 @@
 - [ ] Create `staging` branch on the confirmed remote + branch protection on `main` (blocked on decision #3)
 
 ## Phase 1 — Service wiring (staging = eu-west-1)
-- [x] Apply migrations `0001` → `0006` to staging Supabase (`jsbcaszcysytakagbyyf`, 34 `public` tables with RLS, private `resumes` + `invoices` buckets, 12 `service_role` RPCs)
+- [x] Apply migrations `0001` → `0007` to staging Supabase (`jsbcaszcysytakagbyyf`, 34 `public` tables with RLS, private `resumes` + `invoices` buckets, 12 `service_role` RPCs, explicit `service_role` DML + sequence grants)
 - [ ] Opt-in `supabase/seed_demo.sql` (never prod): companies, native + ATS jobs, 23 applicants on a Free post, flagged scam job, pending join request, sample invoice/ledger
 - [ ] Auth: Email OTP + magic link (+ Google optional); redirect URLs for localhost / preview / prod
 - [~] `ADMIN_EMAILS=dev@viralinbound.in` set on Vercel; promote `profiles.role='admin'` after first login
 - [ ] Resend: enter `RESEND_API_KEY` on Vercel + `.env.local`, domain verification (decision #2), Supabase Auth custom SMTP (`smtp.resend.com:465`), optional `RESEND_DEV_OVERRIDE_FROM` for non-prod
 - [ ] Razorpay test keys + webhook (`order.paid`, `payment.captured`, `payment.failed`, `refund.processed`)
-- [~] `CRON_SECRET`, `BILLING_*`, `EMAIL_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` set on Vercel; `SUPABASE_SECRET_KEY` + Turnstile keys pending
-- [ ] `/api/health` reports `storage: postgres`, `supabase: ok`, `resend/razorpay: configured`
+- [x] `CRON_SECRET`, `BILLING_*`, `EMAIL_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_APP_URL`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY` set on Vercel Production (Turnstile keys pending)
+- [x] `/api/health` reports `ok: true`, `mode: "production"`, `storage: "postgres"`, `supabase: "ok"`, `resend: "configured"` (`razorpay: "demo"`, `turnstile: "off"`)
 - [ ] Fail-closed demo admin: on deployed hosts without Supabase, `getSessionContext()` must not grant `isAdmin` unless `ALLOW_DEMO_ADMIN=true`
 
-## Phase 2 — Security, data integrity & billing hardening (`0007_hardening_and_ops.sql`)
+## Phase 2 — Security, data integrity & billing hardening (`0008_hardening_and_ops.sql`)
 - [~] `rpc_moderate_job` transition guard + required reject reason (**done in 0006**); credit-forfeiture log on scam rejection (todo)
 - [ ] `rpc_fulfill_razorpay_order`: `v_order.status='paid'` idempotency; human-readable `place_of_supply`
 - [ ] `rpc_submit_job_report`: auto-pause only on ≥3 **unique authenticated** reporters
@@ -95,3 +95,4 @@
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | see `git log` (v0.2.0 commit) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 53/53 ✅ · `pnpm build` ✅ · worker unittest 5/5 ✅ · migrations 0001→0006 + 0006 rollback/re-apply on scratch Postgres 17 ✅ · HTTP smoke (demo mode) ✅ | Shipped Section 4 slice (lifecycle, knockout badges, report resolution, safety polish, agent kit). **Next:** owner decisions #2–#6; apply 0001–0006 to staging Supabase; Phase 2 `0007`. |
 | 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `bbffa49` + docs commit | Migrations `0001`→`0006` on `jsbcaszcysytakagbyyf` ✅ · RLS + seed + buckets verified ✅ · `get_advisors` checked (`pg_trgm` in `public` warn noted for `0007`) · GitHub `choudashu123/job-portal` pushed ✅ · Vercel `job-portal` (`prj_UHBxOXXcgEBr471gqlWHJ4qQ2IMG`) created & env vars set | Fixed ref typo `jsbcasczcysytakagbyyf`→`jsbcaszcysytakagbyyf`. **Next:** user enters `SUPABASE_SECRET_KEY` + `RESEND_API_KEY` (dashboard/.env.local), grants Vercel GitHub App access to `choudashu123/job-portal`, configures Supabase Auth SMTP + URLs, and promotes admin after first login. |
+| 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `0ec9070` + `0007` commit | Deployed `https://job-portal-mocha-rho-31.vercel.app` ✅ · Migration `0007_service_role_grants` + rollback applied ✅ · `/api/health` = `mode: production`, `storage: postgres`, `supabase: ok`, `resend: configured` ✅ · `get_advisors` unchanged | Caught & fixed missing `service_role` DML/sequence grants from Supabase 2026 opt-in Data API defaults (Phase 2 hardening renumbered `0008`). **Next:** configure Supabase Auth SMTP + redirect URLs, add secrets to Preview/`.env.local` if testing locally, promote `dev@viralinbound.in` after first login, grant Vercel GitHub App access, add Razorpay/Turnstile/Resend DNS later. |
