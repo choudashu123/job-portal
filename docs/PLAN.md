@@ -3,7 +3,7 @@
 > Source of truth for *what's next*. Any agent may revise this file; keep checklists honest.
 > Legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done. Rules and commands: [`AGENTS.md`](../AGENTS.md).
 
-**Current version:** `v0.3.0` (core account & portal flows — see [`PRD_GAP_ANALYSIS.md`](PRD_GAP_ANALYSIS.md)) · **Current phase:** Phase 1 service wiring in progress; **apply `0008_refresh_job.sql` to staging** before testing Refresh (Supabase staging schema, GitHub, Vercel linked; Resend & `SUPABASE_SECRET_KEY` pending dashboard entry).
+**Current version:** `v0.3.0` (core account & portal flows — see [`PRD_GAP_ANALYSIS.md`](PRD_GAP_ANALYSIS.md)) · **Current phase:** Phase 1 staging live (`0001`–`0009` + `seed_demo.sql` applied on `jsbcaszcysytakagbyyf`, `v0.3.0` deployed on Vercel).
 
 ---
 
@@ -28,17 +28,17 @@
 - [ ] Create `staging` branch on the confirmed remote + branch protection on `main` (blocked on decision #3)
 
 ## Phase 1 — Service wiring (staging = eu-west-1)
-- [x] Apply migrations `0001` → `0007` to staging Supabase (`jsbcaszcysytakagbyyf`, 34 `public` tables with RLS, private `resumes` + `invoices` buckets, 12 `service_role` RPCs, explicit `service_role` DML + sequence grants)
-- [ ] Opt-in `supabase/seed_demo.sql` (never prod): companies, native + ATS jobs, 23 applicants on a Free post, flagged scam job, pending join request, sample invoice/ledger
-- [ ] Auth: Email OTP + magic link (+ Google optional); redirect URLs for localhost / preview / prod
-- [~] `ADMIN_EMAILS=dev@viralinbound.in` set on Vercel; promote `profiles.role='admin'` after first login
+- [x] Apply migrations `0001` → `0009` to staging Supabase (`jsbcaszcysytakagbyyf`, 34 `public` tables with RLS, private `resumes` + `invoices` buckets, 13 `service_role` RPCs, explicit `service_role` DML/sequence grants, `pg_trgm` moved to `extensions`)
+- [x] Opt-in `supabase/seed_demo.sql` (never prod) applied to staging: `dev@viralinbound.in` admin user (`owner` of Kestrel Pay), 4 companies, 6 jobs (5 live + 1 flagged), 25 applicants (23 on Free post), 1 report, 1 pending join request, 1 non-PoC verification, 3 ATS sources/runs, sample invoice `JP/26-27/00001` & 2 remaining job credits
+- [ ] Auth: Email OTP + magic link (+ Google optional); configure Custom SMTP + redirect URLs for localhost / preview / prod in Supabase Dashboard
+- [x] `ADMIN_EMAILS=dev@viralinbound.in` set on Vercel AND `public.profiles.role = 'admin'` set for `dev@viralinbound.in` on staging Supabase
 - [ ] Resend: enter `RESEND_API_KEY` on Vercel + `.env.local`, domain verification (decision #2), Supabase Auth custom SMTP (`smtp.resend.com:465`), optional `RESEND_DEV_OVERRIDE_FROM` for non-prod
 - [ ] Razorpay test keys + webhook (`order.paid`, `payment.captured`, `payment.failed`, `refund.processed`)
 - [x] `CRON_SECRET`, `BILLING_*`, `EMAIL_*`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_APP_URL`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY` set on Vercel Production (Turnstile keys pending)
 - [x] `/api/health` reports `ok: true`, `mode: "production"`, `storage: "postgres"`, `supabase: "ok"`, `resend: "configured"` (`razorpay: "demo"`, `turnstile: "off"`)
 - [ ] Fail-closed demo admin: on deployed hosts without Supabase, `getSessionContext()` must not grant `isAdmin` unless `ALLOW_DEMO_ADMIN=true`
 
-## Phase 2 — Security, data integrity & billing hardening (`0009_hardening_and_ops.sql`; `0008` = refresh RPC)
+## Phase 2 — Security, data integrity & billing hardening (`0010_hardening_and_ops.sql`; `0008` = refresh RPC, `0009` = `pg_trgm` → `extensions`)
 - [~] `rpc_moderate_job` transition guard + required reject reason (**done in 0006**); credit-forfeiture log on scam rejection (todo)
 - [ ] `rpc_fulfill_razorpay_order`: `v_order.status='paid'` idempotency; human-readable `place_of_supply`
 - [ ] `rpc_submit_job_report`: auto-pause only on ≥3 **unique authenticated** reporters
@@ -101,3 +101,4 @@
 | 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `bbffa49` + docs commit | Migrations `0001`→`0006` on `jsbcaszcysytakagbyyf` ✅ · RLS + seed + buckets verified ✅ · `get_advisors` checked (`pg_trgm` in `public` warn noted for `0007`) · GitHub `choudashu123/job-portal` pushed ✅ · Vercel `job-portal` (`prj_UHBxOXXcgEBr471gqlWHJ4qQ2IMG`) created & env vars set | Fixed ref typo `jsbcasczcysytakagbyyf`→`jsbcaszcysytakagbyyf`. **Next:** user enters `SUPABASE_SECRET_KEY` + `RESEND_API_KEY` (dashboard/.env.local), grants Vercel GitHub App access to `choudashu123/job-portal`, configures Supabase Auth SMTP + URLs, and promotes admin after first login. |
 | 2026-12-21 | Antigravity | `feat/v0.2.0-boss-slice` | `0ec9070` + `0007` commit | Deployed `https://job-portal-mocha-rho-31.vercel.app` ✅ · Migration `0007_service_role_grants` + rollback applied ✅ · `/api/health` = `mode: production`, `storage: postgres`, `supabase: ok`, `resend: configured` ✅ · `get_advisors` unchanged | Caught & fixed missing `service_role` DML/sequence grants from Supabase 2026 opt-in Data API defaults (Phase 2 hardening renumbered `0008`). **Next:** configure Supabase Auth SMTP + redirect URLs, add secrets to Preview/`.env.local` if testing locally, promote `dev@viralinbound.in` after first login, grant Vercel GitHub App access, add Razorpay/Turnstile/Resend DNS later. |
 | 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | v0.3.0 commit (see `git log`) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 69/69 ✅ · `pnpm build` ✅ · worker 5/5 ✅ · migrations 0001→0008 (incl. owner's 0007) on scratch Postgres 17 + `rpc_refresh_job` exercised (credit consume, no-credit / free / non-member errors) + rollback/re-apply ✅ · HTTP smoke (demo) ✅ | PRD v2.0/v2.1 gap audit → `docs/PRD_GAP_ANALYSIS.md`. Built `/account` (profile, resume, resume-DB consent), OTP consent bootstrap, safe login redirects, apply prefill + session email, withdraw, search filters/sort/pagination, job edit + refresh (**0008**), team page, admin billing audit + verification evidence/reject, locked/withdrawn applicant guards. Caught `consents_purpose_check` → purpose `resume_db_visibility`. **Next:** owner applies `0008` to staging; gap-analysis §9 items 2–5. |
+| 2026-12-21 | Antigravity | `feat/v0.3.0-core-flows` | `dcba621` + `0009`/seed commit | Migrations `0008` + `0009` on `jsbcaszcysytakagbyyf` ✅ · `supabase/seed_demo.sql` applied (27 auth_users, 1 admin, 4 companies, 6 jobs, 25 apps, 1 invoice, 2 credits) ✅ · Security Advisor `0014_extension_in_public` cleared ✅ · v0.3.0 live on Vercel ✅ | Added passwordless confirmed `dev@viralinbound.in` admin (`profiles.role='admin'`, Kestrel Pay `owner`), `seed_demo.sql` (staging only), and `0009_move_pg_trgm_to_extensions`. **Next:** configure Supabase Auth Custom SMTP + Redirect URLs + leaked password protection; grant Vercel GitHub App access; Resend DNS, Razorpay, Turnstile, `ap-south-1` prod. |
