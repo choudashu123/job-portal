@@ -51,7 +51,31 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
     setStep("otp");
     setFeedback({
       kind: "ok",
-      text: `Verification code & magic link sent to ${email.trim()}. Enter the 6-digit code below or click the email link.`,
+      text: `Sign-in email sent to ${email.trim()}. Click the link in your email, or enter the verification code below if your email shows one.`,
+    });
+  }
+
+  async function resendOtp() {
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) return;
+    setLoading(true);
+    setFeedback(null);
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: {
+        emailRedirectTo: redirectTo,
+        captchaToken: captchaToken || undefined,
+      },
+    });
+    setLoading(false);
+    if (error) {
+      setFeedback({ kind: "err", text: error.message });
+      return;
+    }
+    setFeedback({
+      kind: "ok",
+      text: `Sent a new sign-in email to ${email.trim()}.`,
     });
   }
 
@@ -343,7 +367,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
         <form onSubmit={verifyOtp} className="space-y-4">
           <div>
             <label htmlFor="login-otp" className="block text-xs font-semibold text-slate-700 mb-1">
-              6-digit verification code *
+              Verification code (6–8 digits) *
             </label>
             <input
               id="login-otp"
@@ -352,20 +376,23 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
               inputMode="numeric"
               autoComplete="one-time-code"
               required
-              pattern="\d{6}"
+              pattern="\d{6,8}"
               enterKeyHint="done"
               value={otp}
               onChange={(e) => setOtp(e.target.value)}
               className="field-input font-mono tracking-widest"
               placeholder="123456"
             />
-            <p className="field-error">Enter the 6-digit code sent to your email.</p>
+            <p className="field-error">Enter the 6–8 digit code sent to your email.</p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button type="submit" disabled={loading} className="btn-primary flex-1 !py-2.5">
               <KeyRound className="w-4 h-4" aria-hidden="true" />
               {loading ? "Verifying..." : "Verify & Sign in"}
+            </button>
+            <button type="button" onClick={resendOtp} disabled={loading} className="btn-secondary !py-2.5">
+              Resend
             </button>
             <button
               type="button"
