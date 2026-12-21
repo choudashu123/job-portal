@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
-import { moderateJob, verifyCompanyAdmin } from "@/lib/repository";
+import { ModerationConflictError, moderateJob, resolveReport, verifyCompanyAdmin } from "@/lib/repository";
 
 const moderateSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("job"),
     id: z.string().min(1),
     action: z.enum(["approve", "reject"]),
-    reason: z.string().max(300).optional(),
+    reason: z.string().trim().max(300).optional(),
   }),
   z.object({
     kind: z.literal("company"),
@@ -30,6 +30,12 @@ const moderateSchema = z.discriminatedUnion("kind", [
       ])
     ),
   }),
+  z.object({
+    kind: z.literal("report"),
+    id: z.string().min(1),
+    action: z.enum(["reviewing", "dismiss", "remove"]),
+    note: z.string().trim().max(300).optional(),
+  }),
 ]);
 
 export async function POST(req: Request) {
@@ -43,9 +49,31 @@ export async function POST(req: Request) {
   }
 
   if (parsed.data.kind === "job") {
-    const job = await moderateJob(parsed.data.id, parsed.data.action, parsed.data.reason, session.userId);
-    if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
-    return NextResponse.json({ job });
+    if (parsed.data.action === "reject" && (parsed.data.reason?.length ?? 0) < 3) {
+      return NextResponse.json({ error: "A rejection reason is required." }, { status: 400 });
+    }
+    try {
+      const job = await moderateJob(parsed.data.id, parsed.data.action, parsed.data.reason, session.userId);
+      if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
+      return NextResponse.json({ job });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Moderation failed.";
+      const conflict = err instanceof ModerationConflictError || /already/i.test(message);
+      return NextResponse.json({ error: message }, { status: conflict ? 409 : 400 });
+    }
+  }
+
+  if (parsed.data.kind === "report") {
+    const res = await resolveReport({
+      reportId: parsed.data.id,
+      action: parsed.data.action,
+      note: parsed.data.note,
+      actorUserId: session.userId,
+    });
+    if (!res.ok) {
+      return NextResponse.json({ error: res.error || "Report action failed." }, { status: res.notFound ? 404 : 409 });
+    }
+    return NextResponse.json(res);
   }
 
   const res = await verifyCompanyAdmin(parsed.data.id, parsed.data.decision, parsed.data.approvedMethods, session.userId);

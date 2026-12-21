@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Download, ShieldCheck, Trash2 } from "lucide-react";
 import type { JobAlertRecord } from "@/lib/types";
@@ -18,7 +18,10 @@ export function SeekerControlsClient({
   const [q, setQ] = useState("");
   const [city, setCity] = useState("");
   const [frequency, setFrequency] = useState<"daily" | "weekly">("daily");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmText, setConfirmText] = useState("");
+  const [erasing, setErasing] = useState(false);
+  const eraseDialogRef = useRef<HTMLDialogElement>(null);
 
   async function addAlert(e: React.FormEvent) {
     e.preventDefault();
@@ -26,25 +29,45 @@ export function SeekerControlsClient({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ q, city, frequency }),
-    });
-    if (res.ok) {
+    }).catch(() => null);
+    if (res?.ok) {
       setQ("");
       setCity("");
-      setNotice(`Job alert created. Emails send from ${alertsDomain} with RFC 8058 one-click unsubscribe.`);
+      setNotice({ ok: true, text: `Job alert created. Emails send from ${alertsDomain} with RFC 8058 one-click unsubscribe.` });
       router.refresh();
+      return;
     }
+    const data = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
+    setNotice({ ok: false, text: data?.error || "Could not create the job alert. Please retry." });
   }
 
   async function removeAlert(id: string) {
-    await fetch(`/api/alerts?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    const res = await fetch(`/api/alerts?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      setNotice({ ok: false, text: "Could not unsubscribe from this alert. Please retry." });
+      return;
+    }
     router.refresh();
   }
 
+  function openEraseDialog() {
+    setConfirmText("");
+    eraseDialogRef.current?.showModal();
+  }
+
   async function requestDeletion() {
-    const res = await fetch("/api/seeker/dpdp/delete", { method: "POST" });
-    const data = await res.json();
-    setNotice(data.message || "Request logged.");
-    if (res.ok && data.status === "erased") {
+    if (confirmText.trim().toUpperCase() !== "DELETE") return;
+    setErasing(true);
+    const res = await fetch("/api/seeker/dpdp/delete", { method: "POST" }).catch(() => null);
+    const data = ((await res?.json().catch(() => ({}))) ?? {}) as { message?: string; error?: string; status?: string };
+    setErasing(false);
+    eraseDialogRef.current?.close();
+    if (!res?.ok) {
+      setNotice({ ok: false, text: data.error || data.message || "Erasure request failed. Please retry or contact the grievance officer." });
+      return;
+    }
+    setNotice({ ok: true, text: data.message || "Request logged." });
+    if (data.status === "erased") {
       router.push("/");
       router.refresh();
     }
@@ -53,8 +76,13 @@ export function SeekerControlsClient({
   return (
     <div className="space-y-6">
       {notice && (
-        <p className="text-sm rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 font-medium">
-          {notice}
+        <p
+          role={notice.ok ? "status" : "alert"}
+          className={`text-sm rounded-xl border p-3.5 font-medium ${
+            notice.ok ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-red-50 border-red-200 text-red-800"
+          }`}
+        >
+          {notice.text}
         </p>
       )}
 
@@ -107,8 +135,8 @@ export function SeekerControlsClient({
           Privacy &amp; DPDP Act 2023 rights
         </h2>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-          {consents.map((c) => (
-            <li key={c.purpose} className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-slate-600">
+          {consents.map((c, i) => (
+            <li key={`${c.purpose}-${c.given_at}-${i}`} className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-slate-600">
               <strong className="text-slate-900 font-mono">{c.purpose}</strong>
               <span className="block mt-0.5">
                 Notice {c.notice_version} · Granted {new Date(c.given_at).toLocaleDateString("en-IN")}
@@ -123,7 +151,7 @@ export function SeekerControlsClient({
           </a>
           <button
             type="button"
-            onClick={requestDeletion}
+            onClick={openEraseDialog}
             className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 px-4 py-2 text-sm font-medium text-red-800 transition cursor-pointer"
           >
             <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -131,6 +159,56 @@ export function SeekerControlsClient({
           </button>
         </div>
       </section>
+
+      <dialog
+        ref={eraseDialogRef}
+        aria-labelledby="erase-dialog-title"
+        className="rounded-2xl border-2 border-[#0b1220] p-0 shadow-[6px_6px_0_#0b1220] backdrop:bg-slate-900/50 max-w-md w-[calc(100%-2rem)]"
+      >
+        <form
+          method="dialog"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void requestDeletion();
+          }}
+          className="p-6 space-y-4"
+        >
+          <h3 id="erase-dialog-title" className="text-lg font-black text-red-800 flex items-center gap-2">
+            <Trash2 className="w-5 h-5" aria-hidden="true" />
+            Erase your account permanently?
+          </h3>
+          <ul className="text-sm text-slate-700 list-disc pl-5 space-y-1">
+            <li>Your profile, saved jobs, alerts, and resume files are deleted.</li>
+            <li>Applications are anonymised; employers will no longer see your details.</li>
+            <li>You will be signed out and cannot recover this account.</li>
+            <li>GST/tax records are retained only where the law requires.</li>
+          </ul>
+          <p className="text-xs text-slate-600">
+            Tip: download your data first. Type <strong className="font-mono">DELETE</strong> to confirm.
+          </p>
+          <input
+            aria-label="Type DELETE to confirm account erasure"
+            value={confirmText}
+            onChange={(e) => setConfirmText(e.target.value)}
+            autoComplete="off"
+            className="field-input font-mono"
+            placeholder="DELETE"
+          />
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" onClick={() => eraseDialogRef.current?.close()} className="btn-secondary">
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={erasing || confirmText.trim().toUpperCase() !== "DELETE"}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-700 hover:bg-red-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              {erasing ? "Erasing…" : "Erase my account"}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }

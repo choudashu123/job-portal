@@ -1,5 +1,6 @@
 import { APP_CONFIG } from "@/lib/config";
-import type { ApplicationRecord, ApplicationStatus } from "@/lib/types";
+import { evaluateKnockout, type ScreeningAnswerView } from "@/lib/screening";
+import type { ApplicationRecord, ApplicationStatus, ScreeningQuestion } from "@/lib/types";
 
 export interface MaskedApplicantView {
   id: string;
@@ -17,6 +18,10 @@ export interface MaskedApplicantView {
   notice_period_days: number | null;
   resume_url: string | null;
   answers: Record<string, string> | null;
+  /** Screening answers paired with prompts + per-question knockout result (null when locked). */
+  screening: ScreeningAnswerView[] | null;
+  /** true = passed all knockout rules, false = failed ≥1, null = no rules / locked. */
+  knockout_passed: boolean | null;
   contacts_masked: boolean;
 }
 
@@ -31,6 +36,7 @@ export function maskApplicantsForEmployer(
     isFreePost: boolean;
     visibleApplicantsCap?: number | null;
     contactsMasked?: boolean;
+    screeningQuestions?: ScreeningQuestion[] | null;
   }
 ): {
   totalCount: number;
@@ -65,10 +71,13 @@ export function maskApplicantsForEmployer(
         notice_period_days: null,
         resume_url: null,
         answers: null,
+        screening: null,
+        knockout_passed: null,
         contacts_masked: true,
       };
     }
 
+    const knockout = evaluateKnockout(options.screeningQuestions, app.answers);
     return {
       id: app.id,
       job_id: app.job_id,
@@ -85,6 +94,8 @@ export function maskApplicantsForEmployer(
       notice_period_days: app.notice_period_days,
       resume_url: stripContacts ? null : app.resume_url,
       answers: app.answers,
+      screening: knockout.answers,
+      knockout_passed: knockout.passed,
       contacts_masked: stripContacts,
     };
   });

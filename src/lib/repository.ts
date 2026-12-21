@@ -3,6 +3,7 @@ import { APP_CONFIG, isSupabaseConfigured } from "@/lib/config";
 import type { DemoStore } from "@/lib/demo-data";
 import { sendEmail } from "@/lib/email";
 import { calculateGst, formatGstDocNumber, getIndianFinancialYear } from "@/lib/gst";
+import { decideEmployerJobTransition, type EmployerJobAction } from "@/lib/job-lifecycle";
 import { mutateLocalStore, readLocalStore, resolveLocalSeekerId } from "@/lib/local-store";
 import { maskApplicantsForEmployer } from "@/lib/masking";
 import { normalizeAnnualInr, normalizeCity, slugify } from "@/lib/normalize";
@@ -180,6 +181,16 @@ export async function getCompanyBySlug(slug: string): Promise<{ company: Company
     .filter((j) => j.company_id === company.id && j.status === "live")
     .map((j) => ({ ...j, company }));
   return { company, jobs };
+}
+
+/** True when the user belongs to the company's employer workspace (used for non-public job previews). */
+export async function isCompanyMember(userId: string | null | undefined, companyId: string): Promise<boolean> {
+  if (!userId) return false;
+  if (isSupabaseConfigured()) {
+    return sb.sbIsCompanyMember(userId, companyId);
+  }
+  const store = await readLocalStore();
+  return userId === "demo-user" && companyId === store.demoEmployerCompanyId;
 }
 
 export async function recordExternalClick(jobId: string, seekerId?: string | null): Promise<void> {
@@ -465,6 +476,7 @@ export async function publishEmployerJob(input: {
     const companyId = input.companyId || store.demoEmployerCompanyId;
     const company = store.companies.find((c) => c.id === companyId);
     if (!company) return { ok: false, error: "Company not found." };
+    if (company.is_suspended) return { ok: false, error: "Company is suspended from posting jobs." };
 
     const cleanCities = input.cities.map((c) => c.trim()).filter(Boolean);
     if (cleanCities.length === 0) return { ok: false, error: "Select at least one city or Remote." };
@@ -587,6 +599,7 @@ export async function getMaskedApplicantsForJob(jobId: string, actorUserId?: str
     isFreePost: job.is_free_post,
     visibleApplicantsCap: job.visible_applicants_cap,
     contactsMasked: job.contacts_masked,
+    screeningQuestions: job.screening_questions,
   });
   return { job, ...masked };
 }
@@ -615,6 +628,44 @@ export async function updateApplicationStatus(applicationId: string, status: App
   }
 
   return updated;
+}
+
+export async function updateEmployerJobStatus(input: {
+  jobId: string;
+  action: EmployerJobAction;
+  actorUserId?: string | null;
+  isAdmin?: boolean;
+}): Promise<{ ok: boolean; job?: JobRecord; error?: string; notFound?: boolean }> {
+  if (isSupabaseConfigured()) {
+    if (!input.actorUserId) return { ok: false, error: "Authentication required." };
+    return sb.sbUpdateEmployerJobStatus(input.jobId, input.action, input.actorUserId);
+  }
+
+  return mutateLocalStore((store) => {
+    const job = store.jobs.find((j) => j.id === input.jobId);
+    if (!job) return { ok: false, notFound: true, error: "Job not found." };
+    if (!input.isAdmin && job.company_id !== store.demoEmployerCompanyId) {
+      return { ok: false, notFound: true, error: "Job not found." };
+    }
+
+    const decision = decideEmployerJobTransition(job, input.action, {
+      openReportCount: store.reports.filter(
+        (r) => r.job_id === job.id && (r.status === "open" || r.status === "reviewing")
+      ).length,
+      otherActiveFreeJobs: store.jobs.filter(
+        (j) =>
+          j.id !== job.id &&
+          j.company_id === job.company_id &&
+          j.is_free_post &&
+          (j.status === "live" || j.status === "pending_review")
+      ).length,
+    });
+    if (!decision.ok) return { ok: false, error: decision.error };
+
+    job.status = decision.nextStatus;
+    job.last_seen_at = new Date().toISOString();
+    return { ok: true, job: attachCompany(job, store.companies) };
+  });
 }
 
 export async function upgradeFreeJob(jobId: string, actorUserId?: string | null): Promise<{ ok: boolean; job?: JobRecord; error?: string }> {
@@ -975,6 +1026,65 @@ export async function getAdminDashboardData() {
   };
 }
 
+export class ModerationConflictError extends Error {}
+
+export type ReportResolutionAction = "reviewing" | "dismiss" | "remove";
+
+export async function resolveReport(input: {
+  reportId: string;
+  action: ReportResolutionAction;
+  note?: string;
+  actorUserId?: string | null;
+}): Promise<{ ok: boolean; report?: ReportRecord; job?: JobRecord | null; error?: string; notFound?: boolean }> {
+  if (isSupabaseConfigured()) {
+    if (!input.actorUserId) return { ok: false, error: "Admin authentication required." };
+    return sb.sbResolveReport(input.reportId, input.action, input.note ?? "", input.actorUserId);
+  }
+
+  return mutateLocalStore((store) => {
+    const report = store.reports.find((r) => r.id === input.reportId);
+    if (!report) return { ok: false, notFound: true, error: "Report not found." };
+    if (report.status !== "open" && report.status !== "reviewing") {
+      return { ok: false, error: `Report already ${report.status.replace("_", " ")}.` };
+    }
+
+    if (input.action === "reviewing") {
+      report.status = "reviewing";
+      return { ok: true, report, job: null };
+    }
+
+    if (input.action === "dismiss") {
+      report.status = "resolved_dismissed";
+      return { ok: true, report, job: null };
+    }
+
+    // remove: take the job down, strike the company, and close every open report on that job.
+    const job = report.job_id ? store.jobs.find((j) => j.id === report.job_id) : undefined;
+    const companyId = job?.company_id ?? report.company_id;
+    const company = companyId ? store.companies.find((c) => c.id === companyId) : undefined;
+    const removalReason = `Removed after report (${report.reason.replaceAll("_", " ")})${input.note?.trim() ? `: ${input.note.trim()}` : ""}`;
+
+    if (job && job.status !== "rejected") {
+      job.status = "rejected";
+      job.rejection_reason = removalReason.slice(0, 300);
+    }
+    if (company) {
+      company.strikes += 1;
+      if (company.strikes >= STRIKE_SUSPENSION_THRESHOLD) company.is_suspended = true;
+    }
+    for (const r of store.reports) {
+      const sameTarget = job ? r.job_id === job.id : r.id === report.id;
+      if (sameTarget && (r.status === "open" || r.status === "reviewing")) {
+        r.status = "resolved_removed";
+      }
+    }
+    return { ok: true, report, job: job ? attachCompany(job, store.companies) : null };
+  });
+}
+
+/** Companies are suspended from posting after this many upheld scam/quality strikes. */
+export const STRIKE_SUSPENSION_THRESHOLD = 3;
+
 export async function moderateJob(jobId: string, action: "approve" | "reject", reason?: string, actorUserId?: string | null) {
   if (isSupabaseConfigured()) {
     if (!actorUserId) throw new Error("Admin authentication required.");
@@ -984,6 +1094,10 @@ export async function moderateJob(jobId: string, action: "approve" | "reject", r
   return mutateLocalStore((store) => {
     const job = store.jobs.find((j) => j.id === jobId);
     if (!job) return null;
+    // Only queue items can be moderated; prevents double-incrementing approved_jobs_count on repeat clicks.
+    if (job.status !== "pending_review" && job.status !== "flagged") {
+      throw new ModerationConflictError(`Job is already ${job.status}; refresh the queue.`);
+    }
     if (action === "approve") {
       job.status = "live";
       job.rejection_reason = null;

@@ -7,6 +7,19 @@ import { CompanyAvatar } from "@/components/CompanyAvatar";
 import { CompanyOnboardingForm } from "@/components/CompanyOnboardingForm";
 import { JoinRequestsClient } from "@/components/JoinRequestsClient";
 import { EmployerComicScene } from "@/components/CartoonMascots";
+import { EmployerJobActions } from "@/components/EmployerJobActions";
+import type { JobStatus } from "@/lib/types";
+
+const STATUS_TONE: Record<JobStatus, string> = {
+  live: "bg-emerald-50 text-emerald-800",
+  pending_review: "bg-sky-50 text-sky-800",
+  paused: "bg-amber-50 text-amber-900",
+  closed: "bg-slate-100 text-slate-700",
+  expired: "bg-slate-100 text-slate-500",
+  draft: "bg-slate-50 text-slate-600",
+  flagged: "bg-red-50 text-red-800",
+  rejected: "bg-red-100 text-red-900",
+};
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +124,11 @@ export default async function EmployerDashboardPage() {
             <p className="text-xs text-slate-600">
               {data.freeEligibility.reason || "1 free post per rolling 30 days (1 city, 15d live)"}
             </p>
+            {!data.freeEligibility.eligible && data.jobs.some((j) => j.is_free_post && j.status === "live") && (
+              <a href="#emp-jobs-cap" className="inline-block text-xs font-bold text-[#1d4ed8] hover:underline">
+                Manage your Free post below ↓
+              </a>
+            )}
           </div>
         </div>
 
@@ -175,9 +193,14 @@ export default async function EmployerDashboardPage() {
                       )}
                     </td>
                     <td data-label="Status">
-                      <span className="rounded-full bg-[var(--accent-soft)] border border-[#0b1220] text-[var(--accent)] px-2.5 py-0.5 text-xs font-bold capitalize">
-                        {job.status}
+                      <span
+                        className={`rounded-full border border-[#0b1220] px-2.5 py-0.5 text-xs font-bold capitalize whitespace-nowrap ${STATUS_TONE[job.status] ?? "bg-slate-50 text-slate-700"}`}
+                      >
+                        {job.status.replace("_", " ")}
                       </span>
+                      {job.status === "rejected" && job.rejection_reason && (
+                        <div className="text-[11px] text-red-800 mt-1 max-w-[220px]">{job.rejection_reason}</div>
+                      )}
                     </td>
                     <td data-label="Applicants" className="font-bold tabular-nums text-slate-900">
                       {data.applicantCounts[job.id] ?? 0}
@@ -186,9 +209,12 @@ export default async function EmployerDashboardPage() {
                       {new Date(job.valid_through).toLocaleDateString("en-IN")}
                     </td>
                     <td data-label="Manage">
-                      <Link href={`/employer/jobs/${job.id}/applicants`} className="btn-secondary !py-1.5 !px-3 !text-xs">
-                        Manage applicants
-                      </Link>
+                      <div className="flex flex-col items-start gap-2">
+                        <Link href={`/employer/jobs/${job.id}/applicants`} className="btn-secondary !py-1.5 !px-3 !text-xs">
+                          Manage applicants
+                        </Link>
+                        <EmployerJobActions jobId={job.id} jobTitle={job.title} status={job.status} />
+                      </div>
                     </td>
                   </tr>
                 ))

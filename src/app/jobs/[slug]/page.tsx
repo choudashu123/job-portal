@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Clock, ExternalLink, MapPin, ShieldCheck } from "lucide-react";
-import { getSessionContext } from "@/lib/auth";
-import { getJobBySlug, getSeekerJobState } from "@/lib/repository";
+import { ArrowLeft, BadgeCheck, Clock, EyeOff, ExternalLink, MapPin, ShieldCheck } from "lucide-react";
+import { getSessionContext, type SessionContext } from "@/lib/auth";
+import { canViewJobPage, isIndexableJob, serializeJsonLd } from "@/lib/job-visibility";
+import { getJobBySlug, getSeekerJobState, isCompanyMember } from "@/lib/repository";
+import type { JobRecord } from "@/lib/types";
 import { daysAgoLabel, formatSalaryDisplay } from "@/lib/normalize";
 import { sanitizeJobHtml } from "@/lib/sanitize";
 import { ApplyPanel } from "@/components/ApplyPanel";
@@ -13,20 +15,32 @@ import { SaveJobButton } from "@/components/SaveJobButton";
 
 export const dynamic = "force-dynamic";
 
+/** Loads a job only if the current viewer may see it (non-public statuses → owner members & admins only). */
+async function loadViewableJob(slug: string): Promise<{ job: JobRecord | null; session: SessionContext; isMember: boolean }> {
+  const [job, session] = await Promise.all([getJobBySlug(slug), getSessionContext()]);
+  if (!job) return { job: null, session, isMember: false };
+  const isMember = session.isAdmin ? false : await isCompanyMember(session.userId, job.company_id);
+  const visible = canViewJobPage(job, { isAdmin: session.isAdmin, isCompanyMember: isMember });
+  return { job: visible ? job : null, session, isMember };
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const job = await getJobBySlug(slug);
-  if (!job) return { title: "Job not found" };
+  const { job } = await loadViewableJob(slug);
+  if (!job) return { title: "Job not found", robots: { index: false, follow: false } };
   return {
     title: `${job.title} at ${job.company?.name || "Employer"}`,
-    robots: job.apply_type === "external" ? { index: false, follow: true } : { index: true, follow: true },
+    robots: isIndexableJob(job) ? { index: true, follow: true } : { index: false, follow: true },
   };
 }
 
 export default async function JobDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [job, session] = await Promise.all([getJobBySlug(slug), getSessionContext()]);
+  const { job, session } = await loadViewableJob(slug);
   if (!job) notFound();
+
+  const acceptingApplications = job.status === "live" && new Date(job.valid_through).getTime() > Date.now();
+  const privatePreview = !canViewJobPage(job, { isAdmin: false, isCompanyMember: false });
 
   const seekerState = await getSeekerJobState(session.userId, job.id);
   const canSave = session.isDemoMode || Boolean(session.userId);
@@ -36,7 +50,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
 
   // Emit schema.org JobPosting JSON-LD ONLY for native employer-posted jobs (PRD v2.1 §9.2)
   const jsonLd =
-    job.apply_type === "native" && job.status === "live"
+    isIndexableJob(job)
       ? {
           "@context": "https://schema.org/",
           "@type": "JobPosting",
@@ -81,8 +95,25 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
       {jsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
         />
+      )}
+
+      {privatePreview && (
+        <div role="note" className="rounded-xl border-2 border-[#0b1220] bg-amber-50 p-4 text-sm text-amber-950 flex items-start gap-2">
+          <EyeOff className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+          <p>
+            <strong className="capitalize">Private preview · {job.status.replace("_", " ")}.</strong> This page is hidden
+            from the public and search engines; only your company workspace and platform admins can see it.
+            {job.rejection_reason ? ` Moderation note: ${job.rejection_reason}` : ""}
+          </p>
+        </div>
+      )}
+      {!privatePreview && !acceptingApplications && (
+        <div role="note" className="rounded-xl border-2 border-[#0b1220] bg-slate-100 p-4 text-sm text-slate-800">
+          <strong>This job is no longer accepting applications.</strong> It is kept here so applicants can review the
+          original description.
+        </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -198,13 +229,26 @@ export default async function JobDetailPage({ params }: { params: Promise<{ slug
         </article>
 
         <aside className="space-y-4 lg:sticky lg:top-24">
-          <ApplyPanel
-            job={job}
-            userId={session.userId}
-            userEmail={session.email}
-            isDemoMode={session.isDemoMode}
-            existingApplication={seekerState.application}
-          />
+          {acceptingApplications || seekerState.application ? (
+            <ApplyPanel
+              job={job}
+              userId={session.userId}
+              userEmail={session.email}
+              isDemoMode={session.isDemoMode}
+              existingApplication={seekerState.application}
+            />
+          ) : (
+            <div className="surface-card p-6 space-y-2">
+              <p className="text-base font-bold text-slate-900">Applications closed</p>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                This role is {job.status === "live" ? "past its validity date" : job.status.replace("_", " ")}. Browse{" "}
+                <Link href="/jobs" className="font-semibold text-[var(--accent)] hover:underline">
+                  live jobs
+                </Link>{" "}
+                or create a job alert to hear about similar roles.
+              </p>
+            </div>
+          )}
           {job.company && !job.company.claimed && (
             <div className="ink-card !bg-[#fffbeb] p-5 text-xs text-slate-800 space-y-2">
               <p className="font-extrabold text-[#1e1b4b] text-sm">Work at {companyName}?</p>

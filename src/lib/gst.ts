@@ -48,6 +48,19 @@ export function isValidGstin(gstin: string | null | undefined): boolean {
   return cleaned.slice(0, 2) in INDIAN_STATES;
 }
 
+/** Returns the 2-digit GST state code embedded in a GSTIN, or null if malformed. */
+export function gstinStateCode(gstin: string | null | undefined): string | null {
+  const cleaned = (gstin ?? "").trim().toUpperCase();
+  const code = cleaned.slice(0, 2);
+  return /^[0-9]{2}$/.test(code) && code in INDIAN_STATES ? code : null;
+}
+
+/** A registered buyer's place of supply must equal the state encoded in their GSTIN. */
+export function gstinMatchesState(gstin: string | null | undefined, stateCode: string): boolean {
+  if (!gstin || !gstin.trim()) return true; // B2C buyers have no GSTIN to cross-check
+  return gstinStateCode(gstin) === stateCode.trim().padStart(2, "0");
+}
+
 export interface GstBreakdown {
   taxablePaise: number;
   cgstPaise: number;

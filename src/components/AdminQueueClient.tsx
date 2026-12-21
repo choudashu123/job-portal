@@ -2,11 +2,24 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CheckCircle2, Flag, Pause, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import Link from "next/link";
+import { Ban, Check, CheckCircle2, Eye, Flag, Pause, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
 import type { CompanyRecord, JobRecord, JobSourceRecord, ReportRecord } from "@/lib/types";
 
 type AdminTab = "all" | "moderation" | "companies" | "reports" | "sources";
+type ReportAction = "reviewing" | "dismiss" | "remove";
+
+const REJECT_REASONS = [
+  "Asks candidates for a fee, deposit, or paid training",
+  "Impersonates a real company or unverifiable employer",
+  "MLM, pyramid, or banned job category",
+  "Misleading salary, role, or location details",
+  "WhatsApp/Telegram-only contact (no verifiable channel)",
+  "Duplicate or spam posting",
+  "Incomplete or low-quality job description",
+] as const;
+const OTHER_REASON = "__other__";
 
 export function AdminQueueClient({
   pendingJobs,
@@ -23,25 +36,61 @@ export function AdminQueueClient({
   const [tab, setTab] = useState<AdminTab>("all");
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejectChoice, setRejectChoice] = useState<Record<string, string>>({});
+  const [rejectOther, setRejectOther] = useState<Record<string, string>>({});
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
-  async function actOnJob(id: string, action: "approve" | "reject") {
+  function resolvedRejectReason(jobId: string): string {
+    const choice = rejectChoice[jobId] || "";
+    return choice === OTHER_REASON ? (rejectOther[jobId] || "").trim() : choice;
+  }
+
+  async function actOnJob(id: string, action: "approve" | "reject", title: string) {
+    const reason = action === "reject" ? resolvedRejectReason(id) : undefined;
+    if (action === "reject" && (!reason || reason.length < 3)) {
+      setToast({ kind: "err", text: `Choose a rejection reason for "${title}" first.` });
+      return;
+    }
     setBusyId(id);
     const res = await fetch("/api/admin/moderate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: "job",
-        id,
-        action,
-        reason: action === "reject" ? "Policy violation (fee scam/banned category)." : undefined,
-      }),
+      body: JSON.stringify({ kind: "job", id, action, reason }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     setBusyId(null);
     setToast({
       kind: res.ok ? "ok" : "err",
-      text: res.ok ? `Job ${id} ${action}d.` : data.error || "Action failed.",
+      text: res.ok
+        ? action === "approve"
+          ? `Approved "${title}" — now live.`
+          : `Rejected "${title}": ${reason}`
+        : data.error || "Action failed.",
     });
+    router.refresh();
+  }
+
+  async function actOnReport(report: ReportRecord, action: ReportAction) {
+    if (action === "remove" && confirmRemoveId !== report.id) {
+      setConfirmRemoveId(report.id);
+      return;
+    }
+    setConfirmRemoveId(null);
+    setBusyId(report.id);
+    const res = await fetch("/api/admin/moderate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "report", id: report.id, action }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusyId(null);
+    const label = report.job_title || "the reported listing";
+    const okText: Record<ReportAction, string> = {
+      reviewing: `Report on "${label}" marked as reviewing.`,
+      dismiss: `Report on "${label}" dismissed.`,
+      remove: `"${label}" removed, company strike recorded, related reports resolved.`,
+    };
+    setToast({ kind: res.ok ? "ok" : "err", text: res.ok ? okText[action] : data.error || "Report action failed." });
     router.refresh();
   }
 
@@ -172,6 +221,7 @@ export function AdminQueueClient({
                     <th>Listing</th>
                     <th>Risk meter</th>
                     <th>Detected signals</th>
+                    <th>Reject reason</th>
                     <th>Decision</th>
                   </tr>
                 </thead>
@@ -196,6 +246,14 @@ export function AdminQueueClient({
                                   {job.status}
                                 </span>
                               </div>
+                              <Link
+                                href={`/jobs/${job.slug}`}
+                                target="_blank"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline mt-0.5"
+                              >
+                                <Eye className="w-3 h-3" aria-hidden="true" />
+                                Preview JD (admin only)
+                              </Link>
                             </div>
                           </div>
                         </th>
@@ -225,12 +283,38 @@ export function AdminQueueClient({
                             )}
                           </div>
                         </td>
+                        <td data-label="Reject reason" className="min-w-[200px]">
+                          <select
+                            aria-label={`Rejection reason for ${job.title}`}
+                            value={rejectChoice[job.id] || ""}
+                            onChange={(e) => setRejectChoice((prev) => ({ ...prev, [job.id]: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-800"
+                          >
+                            <option value="">Select reason (required to reject)…</option>
+                            {REJECT_REASONS.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                            <option value={OTHER_REASON}>Other (write reason)…</option>
+                          </select>
+                          {rejectChoice[job.id] === OTHER_REASON && (
+                            <input
+                              aria-label={`Custom rejection reason for ${job.title}`}
+                              value={rejectOther[job.id] || ""}
+                              maxLength={300}
+                              onChange={(e) => setRejectOther((prev) => ({ ...prev, [job.id]: e.target.value }))}
+                              placeholder="Reason shown to the employer"
+                              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                            />
+                          )}
+                        </td>
                         <td data-label="Decision">
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
                               disabled={busyId === job.id}
-                              onClick={() => actOnJob(job.id, "approve")}
+                              onClick={() => actOnJob(job.id, "approve", job.title)}
                               className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                             >
                               <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -238,8 +322,9 @@ export function AdminQueueClient({
                             </button>
                             <button
                               type="button"
-                              disabled={busyId === job.id}
-                              onClick={() => actOnJob(job.id, "reject")}
+                              disabled={busyId === job.id || resolvedRejectReason(job.id).length < 3}
+                              title={resolvedRejectReason(job.id).length < 3 ? "Select a rejection reason first" : undefined}
+                              onClick={() => actOnJob(job.id, "reject", job.title)}
                               className="inline-flex items-center gap-1 rounded-lg bg-red-700 hover:bg-red-800 text-white px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
                             >
                               <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -276,6 +361,7 @@ export function AdminQueueClient({
                     <th>Reason</th>
                     <th>Details</th>
                     <th>Status</th>
+                    <th>Resolve</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -302,6 +388,42 @@ export function AdminQueueClient({
                         <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 text-xs font-semibold capitalize">
                           {r.status}
                         </span>
+                      </td>
+                      <td data-label="Resolve">
+                        <div className="flex flex-wrap gap-1.5">
+                          {r.status === "open" && (
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => actOnReport(r, "reviewing")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                            >
+                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              Reviewing
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => actOnReport(r, "dismiss")}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            Dismiss
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => actOnReport(r, "remove")}
+                            onBlur={() => setConfirmRemoveId((cur) => (cur === r.id ? null : cur))}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50 ${
+                              confirmRemoveId === r.id ? "bg-red-900 hover:bg-red-950" : "bg-red-700 hover:bg-red-800"
+                            }`}
+                          >
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            {confirmRemoveId === r.id ? "Confirm remove + strike" : "Remove job + strike"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

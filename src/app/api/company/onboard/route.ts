@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
-import { INDIAN_STATES, isValidGstin } from "@/lib/gst";
+import { gstinMatchesState, INDIAN_STATES, isValidGstin } from "@/lib/gst";
 import { onboardEmployerCompany } from "@/lib/repository";
 
 const onboardSchema = z.object({
@@ -28,6 +28,12 @@ export async function POST(req: Request) {
   const cleanGstin = parsed.data.gstin?.trim().toUpperCase() || null;
   if (cleanGstin && !isValidGstin(cleanGstin)) {
     return NextResponse.json({ error: "Invalid 15-character GSTIN." }, { status: 400 });
+  }
+  if (!gstinMatchesState(cleanGstin, parsed.data.billingStateCode)) {
+    return NextResponse.json(
+      { error: `Billing state must match the GSTIN state code (${cleanGstin?.slice(0, 2)}).` },
+      { status: 400 }
+    );
   }
 
   const res = await onboardEmployerCompany({

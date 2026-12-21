@@ -2,8 +2,50 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpCircle, Lock, Mail, Phone } from "lucide-react";
+import { ArrowUpCircle, CheckCircle2, Lock, Mail, Phone, XCircle } from "lucide-react";
 import type { MaskedApplicantView } from "@/lib/masking";
+
+type KnockoutFilter = "all" | "pass" | "fail";
+
+function KnockoutBadge({ passed }: { passed: boolean | null }) {
+  if (passed === null) return null;
+  return passed ? (
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-300 text-emerald-800 px-2 py-0.5 text-[11px] font-bold">
+      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+      Knockout pass
+    </span>
+  ) : (
+    <span className="inline-flex items-center gap-1 rounded-full bg-red-50 border border-red-300 text-red-800 px-2 py-0.5 text-[11px] font-bold">
+      <XCircle className="w-3 h-3" aria-hidden="true" />
+      Knockout fail
+    </span>
+  );
+}
+
+function ScreeningAnswers({ applicant }: { applicant: MaskedApplicantView }) {
+  if (applicant.locked) return <span className="text-xs text-slate-400">Locked</span>;
+  const items = applicant.screening ?? [];
+  if (items.length === 0) return <span className="text-xs text-slate-400">No screening questions</span>;
+  return (
+    <div className="space-y-1.5 max-w-xs">
+      <KnockoutBadge passed={applicant.knockout_passed} />
+      <dl className="space-y-1">
+        {items.map((q) => (
+          <div key={q.id} className="text-[11px] leading-snug">
+            <dt className="text-slate-500">{q.prompt}</dt>
+            <dd
+              className={`font-semibold break-words ${
+                q.passed === false ? "text-red-700" : q.passed === true ? "text-emerald-800" : "text-slate-800"
+              }`}
+            >
+              {q.answer ?? <em className="font-normal text-slate-400">No answer</em>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
 
 export function ApplicantsClient({
   jobId,
@@ -19,6 +61,16 @@ export function ApplicantsClient({
   const router = useRouter();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [upgrading, setUpgrading] = useState(false);
+  const [filter, setFilter] = useState<KnockoutFilter>("all");
+
+  const scored = applicants.filter((a) => !a.locked && a.knockout_passed !== null);
+  const passCount = scored.filter((a) => a.knockout_passed === true).length;
+  const failCount = scored.filter((a) => a.knockout_passed === false).length;
+  const visibleApplicants = applicants.filter((a) => {
+    if (filter === "pass") return a.knockout_passed === true;
+    if (filter === "fail") return a.knockout_passed === false;
+    return true;
+  });
 
   async function upgradeJob() {
     setUpgrading(true);
@@ -91,6 +143,31 @@ export function ApplicantsClient({
         </p>
       )}
 
+      {scored.length > 0 && (
+        <div role="group" aria-label="Filter by knockout result" className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-slate-600 uppercase tracking-wider text-[11px]">Knockout screening</span>
+          {(
+            [
+              ["all", `All (${applicants.length})`],
+              ["pass", `Pass (${passCount})`],
+              ["fail", `Fail (${failCount})`],
+            ] as Array<[KnockoutFilter, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={filter === id}
+              onClick={() => setFilter(id)}
+              className={`rounded-full border-2 border-[#0b1220] px-3 py-1 font-bold cursor-pointer ${
+                filter === id ? "bg-[#0b1220] text-white" : "bg-white text-slate-800 hover:bg-slate-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div tabIndex={0} role="region" aria-label="Applicants table" className="table-wrapper">
         <table className="responsive-table">
           <thead>
@@ -98,18 +175,19 @@ export function ApplicantsClient({
               <th scope="col"># / Candidate</th>
               <th scope="col">Contact (server-enforced)</th>
               <th scope="col">Notice / City</th>
+              <th scope="col">Screening answers</th>
               <th scope="col">Pipeline status</th>
             </tr>
           </thead>
           <tbody>
-            {applicants.length === 0 ? (
+            {visibleApplicants.length === 0 ? (
               <tr>
-                <td colSpan={4} className="text-center text-sm text-slate-500 py-8">
-                  No applicants yet for this role.
+                <td colSpan={5} className="text-center text-sm text-slate-500 py-8">
+                  {applicants.length === 0 ? "No applicants yet for this role." : "No applicants match this filter."}
                 </td>
               </tr>
             ) : (
-              applicants.map((a) => (
+              visibleApplicants.map((a) => (
               <tr key={a.id} className={a.locked ? "bg-slate-50/90 text-slate-500" : ""}>
                 <th>
                   <div className="flex items-center gap-2">
@@ -154,6 +232,9 @@ export function ApplicantsClient({
                 </td>
                 <td data-label="Notice / City" className="text-xs text-slate-600 tabular-nums">
                   {a.locked ? "—" : `${a.notice_period_days ?? "—"}d notice · ${a.seeker_city || "—"}`}
+                </td>
+                <td data-label="Screening answers">
+                  <ScreeningAnswers applicant={a} />
                 </td>
                 <td data-label="Pipeline status">
                   {a.locked ? (

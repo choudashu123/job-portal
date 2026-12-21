@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Lock, Sparkles } from "lucide-react";
 import { PHASE_1A_CREDIT_PACKS } from "@/lib/pricing";
-import { INDIAN_STATES, formatInrFromPaise } from "@/lib/gst";
+import { APP_CONFIG } from "@/lib/config";
+import { INDIAN_STATES, formatInrFromPaise, gstinStateCode } from "@/lib/gst";
 
 declare global {
   interface Window {
@@ -117,7 +118,7 @@ export function BillingCheckout({
       key: data.keyId,
       amount: data.gst.totalPaise,
       currency: "INR",
-      name: buyerName,
+      name: APP_CONFIG.appName,
       description: `${data.pack.name} (+18% GST)`,
       order_id: data.razorpayOrderId,
       prefill: { name: buyerName },
@@ -216,11 +217,30 @@ export function BillingCheckout({
         <div>
           <label htmlFor="bill-gstin" className="block text-xs font-semibold text-slate-700 mb-1">GSTIN (optional, for B2B ITC)</label>
           <span className="block text-[11px] text-slate-500 mb-1">15-character GSTIN, e.g. 29AABCK1234F1Z5</span>
-          <input id="bill-gstin" value={buyerGstin} onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())} className="field-input font-mono text-xs" placeholder="Optional" />
+          <input
+            id="bill-gstin"
+            value={buyerGstin}
+            maxLength={15}
+            onChange={(e) => {
+              const next = e.target.value.toUpperCase().replace(/\s+/g, "");
+              setBuyerGstin(next);
+              const code = gstinStateCode(next);
+              if (code) setBuyerStateCode(code); // GST law: place of supply follows the registered state
+            }}
+            className="field-input font-mono text-xs"
+            placeholder="Optional"
+          />
         </div>
         <div>
           <label htmlFor="bill-state" className="block text-xs font-semibold text-slate-700 mb-1">Place of supply (state)</label>
-          <select id="bill-state" value={buyerStateCode} onChange={(e) => setBuyerStateCode(e.target.value)} className="field-input">
+          <select
+            id="bill-state"
+            value={buyerStateCode}
+            onChange={(e) => setBuyerStateCode(e.target.value)}
+            disabled={Boolean(gstinStateCode(buyerGstin))}
+            title={gstinStateCode(buyerGstin) ? "Locked to the state encoded in your GSTIN" : undefined}
+            className="field-input"
+          >
             {Object.entries(INDIAN_STATES).map(([code, name]) => (
               <option key={code} value={code}>
                 {name} ({code})

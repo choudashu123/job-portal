@@ -1,0 +1,96 @@
+# docs/PLAN.md — Living Plan & Agent Handoff Log
+
+> Source of truth for *what's next*. Any agent may revise this file; keep checklists honest.
+> Legend: `[ ]` not started · `[~]` in progress / partial · `[x]` done. Rules and commands: [`AGENTS.md`](../AGENTS.md).
+
+**Current version:** `v0.2.0` (boss-demo slice) · **Current phase:** Phase 0 kit done → Phase 1 service wiring next.
+
+---
+
+## Open decisions (owner)
+
+| # | Decision | Status |
+| --- | --- | --- |
+| 1 | Supabase region | **Decided:** use `jsbcasczcysytakagbyyf` (`eu-west-1`) as **staging/demo**; create `ap-south-1` (Mumbai) project for production before launch. |
+| 2 | Resend sending domain (`viralinbound.in` vs `jobportal.in`) | Open. Until verified, mail can go only to `dev@viralinbound.in` via `onboarding@resend.dev`. |
+| 3 | GitHub remote (`singhkevin/job-portal` vs new `viralinbound` repo) | Open. **Do not push** until confirmed; branch `feat/v0.2.0-boss-slice` is local-only. |
+| 4 | Razorpay test mode / Turnstile now vs after demo | Open. |
+| 5 | Auto-suspend a company at **3 upheld report strikes** (implemented in v0.2.0; PRD is silent) | Confirm or change `STRIKE_SUSPENSION_THRESHOLD` + SQL in `0006`. |
+| 6 | Reopening a *closed* job sends it back to `pending_review` (re-moderation); reopening *paused* goes straight to `live` | Confirm. |
+
+---
+
+## Phase 0 — Multi-agent repo foundation & tooling
+- [x] `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `docs/PLAN.md`, `docs/SERVICES_AND_ENV.md`, `docs/DEMO_SCRIPT.md`
+- [x] `.github/workflows/ci.yml` (typecheck, lint, test, build, worker unittest)
+- [x] ESLint 9 flat config (`eslint.config.mjs`, `next/core-web-vitals` + `next/typescript`); `pnpm lint` is clean
+- [x] README updated (migrations `0001`–`0006`, scripts, agent workflow)
+- [ ] Create `staging` branch on the confirmed remote + branch protection on `main` (blocked on decision #3)
+
+## Phase 1 — Service wiring (staging = eu-west-1)
+- [ ] Apply migrations `0001` → `0006` to staging Supabase (owner confirms first; rollbacks in `supabase/rollbacks/`)
+- [ ] Opt-in `supabase/seed_demo.sql` (never prod): companies, native + ATS jobs, 23 applicants on a Free post, flagged scam job, pending join request, sample invoice/ledger
+- [ ] Auth: Email OTP + magic link (+ Google optional); redirect URLs for localhost / preview / prod
+- [ ] `ADMIN_EMAILS=dev@viralinbound.in`; promote `profiles.role='admin'` after first login
+- [ ] Resend: domain verification (decision #2), Supabase Auth custom SMTP (`smtp.resend.com:465`), optional `RESEND_DEV_OVERRIDE_FROM` for non-prod
+- [ ] Razorpay test keys + webhook (`order.paid`, `payment.captured`, `payment.failed`, `refund.processed`)
+- [ ] `CRON_SECRET`, `BILLING_*`, Turnstile keys on Vercel Preview
+- [ ] `/api/health` reports `storage: postgres`, `supabase: ok`, `resend/razorpay: configured`
+- [ ] Fail-closed demo admin: on deployed hosts without Supabase, `getSessionContext()` must not grant `isAdmin` unless `ALLOW_DEMO_ADMIN=true`
+
+## Phase 2 — Security, data integrity & billing hardening (`0007_hardening_and_ops.sql`)
+- [~] `rpc_moderate_job` transition guard + required reject reason (**done in 0006**); credit-forfeiture log on scam rejection (todo)
+- [ ] `rpc_fulfill_razorpay_order`: `v_order.status='paid'` idempotency; human-readable `place_of_supply`
+- [ ] `rpc_submit_job_report`: auto-pause only on ≥3 **unique authenticated** reporters
+- [ ] `rpc_anonymize_seeker_account`: clear `resume_snapshot_path`, notifications, report/join-request emails; sole-owner guard
+- [ ] `rpc_onboard_employer_company`: free-email domain collisions, multi-workspace cooldown bypass, rejected join requests
+- [ ] New RPCs: `rpc_apply_to_job_tx`, `rpc_update_employer_job` (edit), `rpc_refresh_job`, `rpc_refund_order`
+- [ ] Tighten PostgREST grants; unique pending index on `company_verifications`
+- [x] Non-public job slugs → 404 unless member/admin; `noindex` for non-indexable; JSON-LD `<`/`>`/`&` escaping
+- [ ] Shared `escapeHtml()` in all email templates (`repository.ts`, `supabase-repo.ts`, `cron/alerts`)
+- [ ] Webhook: reprocess `processed_at IS NULL`; handle `payment.failed` + `refund.processed`
+- [x] GSTIN state = place-of-supply in `billing/order` + `company/onboard`; checkout auto-syncs state from GSTIN
+- [ ] Verify order ownership in `billing/verify`; retry missing invoice PDF on download
+- [x] Invoice PDF WinAnsi sanitisation + text wrapping; Razorpay merchant title = `APP_CONFIG.appName`
+- [~] Employers can't set `withdrawn` (**done**); block mutating locked (#21+) applicants (todo); validate required screening answers + persist `knockout_passed` on apply (todo)
+- [ ] `/auth/callback` open-redirect + error handling; `LoginForm` OTP `account_core` consent; `/out/[jobId]` `valid_through > now`; demo `getCompanyBySlug` expiry filter; `sbEraseSeekerAccount` error check; PostgREST 1000-row caps; `cron/alerts` pagination
+- [ ] `robots.ts` `/employer`; HSTS + baseline CSP in `next.config.ts`; 7 missing city aliases; per-seeker demo `savedJobIds`; stale module-level `now` in `demo-data.ts`
+
+## Phase 3 — Phase 1a boss-demo features
+- [~] Employer lifecycle: **Pause / Close / Reopen done** (`PATCH /api/employer/jobs/[id]`); Edit (re-review on title/location) + Refresh (+30d for 1 credit) todo
+- [~] Applicants: **screening answers + knockout Pass/Fail badges + pass/fail filter done**; status filter pills, recruiter notes todo
+- [ ] Multi-question screening in `EmployerJobForm` (≤5 Qs: yes_no/text/number), experience, notice, category, bond
+- [~] Seeker: **erasure `<dialog>` + consent keys + error alerts done**; Withdraw application, profile editor, resume manager, `/jobs` filters/sort/pagination todo
+- [~] Admin: **report actions (Reviewing / Dismiss / Remove job + strike), reject-reason selector, JD preview done**; verification evidence + Reject, Add ATS source + run logs, Billing & Ledger Audit tab todo
+- [ ] Verification UX: pending submissions, copyable DNS TXT/meta, live SSRF-safe verifier, fix "Claim company" link
+
+## Phase 4 — Python ATS worker fixes (`worker/`)
+- [ ] SmartRecruiters apply URL; per-job URL validation isolation; `db.py` resurrect/miss_count/expire RPC/`remote_india_eligible`
+- [ ] `html.parser` allowlist sanitizer; India filter aliases (`hyd`, `blr`, `madras`, `cochin`, `vadodara`); single 3-hop redirect cap
+- [ ] Tests for all of the above + dry run against `worker/seeds/sample_sources.json`
+
+## Phase 5 — Verification, demo & release gate
+- [x] v0.2.0 automated suite green (see handoff log)
+- [ ] Live E2E smoke against staging Supabase + Resend (+ Razorpay test)
+- [ ] **Production stays gated** until owner confirms: `main` merge, `ap-south-1` Supabase, verified Resend domain, live Razorpay, Turnstile
+
+---
+
+## Next-stage improvement radar (pick small, standalone PRs)
+
+| Version | Opportunities |
+| --- | --- |
+| `v0.2.x` quick UX & trust | Seeker Withdraw + status timeline · `/jobs` sort + experience/min-salary filters · real "Claim this company" form · Admin Billing & Ledger Audit tab · email HTML polish + plain-text fallback |
+| `v0.3.x` live services & reliability | SSRF-safe DNS TXT / meta verifier · Razorpay daily reconciliation cron · invoice PDF retry/backfill · Upstash rate limiting on jobs/apply/report/alerts · Playwright E2E in CI |
+| `v0.4.x` data & SEO | City × role hub pages + OG images · curated Indian ATS seed list + dead-link checker · Indexing API for native JobPosting · cursor pagination (`/jobs`, `cron/alerts`) |
+| `v0.5.x` monetisation (Phase 1b) | Razorpay Subscriptions (Growth/Pro) · Featured/Urgent add-ons · multi-seat RBAC + CSV export · opt-in Resume DB · GST credit notes + 7-day refunds |
+| `v1.x` scale | Sentry + PostHog + ATS failure alerts · PWA/offline saved jobs · Typesense/pgvector match · WhatsApp alerts · AI JD assistant |
+| Ongoing hygiene | Paired migrations/rollbacks · repository ↔ supabase-repo parity · no direct PostgREST writes / unescaped HTML / `user_metadata` trust · zero secrets, zero scraping, Free cap 20, invoice # ≤ 16 chars |
+
+---
+
+## Agent handoff log
+
+| Date (IST) | Agent / tool | Branch | Commit | Checks run | Notes / next action |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-21 | DeepSeek Harness (Claude) | `feat/v0.2.0-boss-slice` | see `git log` (v0.2.0 commit) | `pnpm typecheck` ✅ · `pnpm lint` ✅ · `pnpm test` 53/53 ✅ · `pnpm build` ✅ · worker unittest 5/5 ✅ · migrations 0001→0006 + 0006 rollback/re-apply on scratch Postgres 17 ✅ · HTTP smoke (demo mode) ✅ | Shipped Section 4 slice (lifecycle, knockout badges, report resolution, safety polish, agent kit). **Next:** owner decisions #2–#6; apply 0001–0006 to staging Supabase; Phase 2 `0007`. |

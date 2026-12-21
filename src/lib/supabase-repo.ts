@@ -5,6 +5,7 @@ import { INDIAN_STATES, formatInrFromPaise } from "@/lib/gst";
 import { generateGstInvoicePdf } from "@/lib/invoice-pdf";
 import { maskApplicantsForEmployer, type MaskedApplicantView } from "@/lib/masking";
 import { normalizeAnnualInr, normalizeCity, slugify } from "@/lib/normalize";
+import type { EmployerJobAction } from "@/lib/job-lifecycle";
 import { calculateRequiredJobCredits, checkFreePostEligibility, getCreditPackByCode } from "@/lib/pricing";
 import { assessJobRisk } from "@/lib/risk-score";
 import { sanitizeJobHtml, stripHtmlToText } from "@/lib/sanitize";
@@ -53,6 +54,17 @@ export async function sbGetUserCompanyMembership(userId: string): Promise<{
     company: data.company as unknown as CompanyRecord,
     memberRole: data.role as "owner" | "admin" | "recruiter",
   };
+}
+
+export async function sbIsCompanyMember(userId: string, companyId: string): Promise<boolean> {
+  const db = requireAdminDb();
+  const { data } = await db
+    .from("company_members")
+    .select("role")
+    .eq("company_id", companyId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  return Boolean(data);
 }
 
 export async function sbOnboardEmployerCompany(input: {
@@ -526,6 +538,7 @@ export async function sbGetMaskedApplicantsForJob(
     isFreePost: Boolean(jobRow.is_free_post),
     visibleApplicantsCap: jobRow.visible_applicants_cap as number | null,
     contactsMasked: Boolean(jobRow.contacts_masked),
+    screeningQuestions: (jobRow.screening_questions as ScreeningQuestion[] | null) ?? [],
   });
 
   return { job: jobRow as unknown as JobRecord, ...masked };
@@ -583,6 +596,32 @@ export async function sbUpdateApplicationStatus(
   }
 
   return updated;
+}
+
+/**
+ * Employer pause / close / reopen. Transition rules are enforced atomically inside
+ * rpc_update_employer_job_status (0006) and mirror src/lib/job-lifecycle.ts.
+ */
+export async function sbUpdateEmployerJobStatus(
+  jobId: string,
+  action: EmployerJobAction,
+  actorUserId: string
+): Promise<{ ok: boolean; job?: JobRecord; error?: string; notFound?: boolean }> {
+  const db = requireAdminDb();
+  const { data: jobRow } = await db.from("jobs").select("id, company_id").eq("id", jobId).maybeSingle();
+  if (!jobRow) return { ok: false, notFound: true, error: "Job not found." };
+
+  const isMember = await sbIsCompanyMember(actorUserId, String(jobRow.company_id));
+  if (!isMember) return { ok: false, notFound: true, error: "Job not found." };
+
+  const { data, error } = await db.rpc("rpc_update_employer_job_status", {
+    p_job_id: jobId,
+    p_company_id: jobRow.company_id,
+    p_actor_id: actorUserId,
+    p_action: action,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, job: data as unknown as JobRecord };
 }
 
 export async function sbUpgradeFreeJob(jobId: string, actorUserId: string) {
@@ -1157,6 +1196,27 @@ export async function sbModerateJob(
   });
   if (error) throw new Error(error.message);
   return (data as unknown as JobRecord | null) ?? null;
+}
+
+export async function sbResolveReport(
+  reportId: string,
+  action: "reviewing" | "dismiss" | "remove",
+  note: string,
+  actorUserId: string
+): Promise<{ ok: boolean; report?: ReportRecord; job?: JobRecord | null; error?: string; notFound?: boolean }> {
+  const db = requireAdminDb();
+  const { data, error } = await db.rpc("rpc_resolve_report", {
+    p_report_id: reportId,
+    p_action: action,
+    p_note: note,
+    p_actor_id: actorUserId,
+  });
+  if (error) {
+    if (/not found/i.test(error.message)) return { ok: false, notFound: true, error: "Report not found." };
+    return { ok: false, error: error.message };
+  }
+  const res = data as { report: ReportRecord; job: JobRecord | null };
+  return { ok: true, report: res.report, job: res.job };
 }
 
 export async function sbVerifyCompanyAdmin(

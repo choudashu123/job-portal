@@ -4,7 +4,8 @@ import { getSessionContext } from "@/lib/auth";
 import { updateApplicationStatus } from "@/lib/repository";
 
 const statusSchema = z.object({
-  status: z.enum(["applied", "viewed", "shortlisted", "interview", "offer", "hired", "rejected", "withdrawn"]),
+  // "withdrawn" is seeker-only; employers can never set it.
+  status: z.enum(["applied", "viewed", "shortlisted", "interview", "offer", "hired", "rejected"]),
 });
 
 export async function PATCH(

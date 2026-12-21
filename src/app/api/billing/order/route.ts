@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
 import { APP_CONFIG, isRazorpayConfigured, isSupabaseConfigured } from "@/lib/config";
-import { calculateGst, INDIAN_STATES, isValidGstin } from "@/lib/gst";
+import { calculateGst, gstinMatchesState, INDIAN_STATES, isValidGstin } from "@/lib/gst";
 import { getCreditPackByCode } from "@/lib/pricing";
 import { createRazorpayClient } from "@/lib/razorpay";
 import { createBillingOrder, getEmployerDashboardData, purchaseCreditPackDemo } from "@/lib/repository";
@@ -34,6 +34,12 @@ export async function POST(req: Request) {
   const cleanGstin = parsed.data.buyerGstin?.trim().toUpperCase() || null;
   if (cleanGstin && !isValidGstin(cleanGstin)) {
     return NextResponse.json({ error: "Invalid GSTIN format (expected 15-character valid state GSTIN)." }, { status: 400 });
+  }
+  if (!gstinMatchesState(cleanGstin, parsed.data.buyerStateCode)) {
+    return NextResponse.json(
+      { error: `Place of supply must match the GSTIN state code (${cleanGstin?.slice(0, 2)}).` },
+      { status: 400 }
+    );
   }
 
   if (isSupabaseConfigured()) {

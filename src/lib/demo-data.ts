@@ -499,6 +499,35 @@ export function createInitialDemoStore(): DemoStore {
       },
       created_at: daysAgo(1.5),
       status_updated_at: daysAgo(0.5),
+    },
+    {
+      // Fails the yes/no knockout so the Applicants table demos both Pass and Fail badges
+      id: "app-paid-2",
+      job_id: "job-1",
+      job_title: "Senior Next.js & TypeScript Engineer",
+      company_name: "Kestrel Pay",
+      seeker_id: "seeker-paid-2",
+      seeker_name: "Priya Nair",
+      seeker_email: "priya.nair@example.in",
+      seeker_phone: "+91 98765 10001",
+      seeker_headline: "Frontend Developer · 1 yr React",
+      seeker_city: "Kochi",
+      notice_period_days: 60,
+      resume_url: "https://storage.local/resumes/seeker-paid-2/cv.pdf",
+      status: "applied",
+      answers: { "sq-1": "no", "sq-2": "60" },
+      jd_snapshot: {
+        title: "Senior Next.js & TypeScript Engineer",
+        salary_min: 2_400_000,
+        salary_max: 3_600_000,
+        currency: "INR",
+        salary_period: "year",
+        bond_disclosure: "none",
+        work_mode: "hybrid",
+        description_text: "Build merchant dashboards, checkout flows, and GST invoicing tools.",
+      },
+      created_at: daysAgo(1),
+      status_updated_at: daysAgo(1),
     }
   );
 
