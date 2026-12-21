@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { TurnstileWidget } from "@/components/TurnstileWidget";
 import { applyClientInstance } from "@/components/CartoonMascots";
@@ -11,7 +11,10 @@ import { safeRedirectPath } from "@/lib/redirect";
 
 export function LoginForm({ nextPath }: { nextPath: string }) {
   const router = useRouter();
+  const [authMode, setAuthMode] = useState<"otp" | "password">("otp");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [step, setStep] = useState<"email" | "otp">("email");
   const [adultConfirmed, setAdultConfirmed] = useState(false);
@@ -75,6 +78,33 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
     router.refresh();
   }
 
+  async function signInWithPassword(e: React.FormEvent) {
+    e.preventDefault();
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setFeedback({ kind: "err", text: "Supabase Auth is not configured in this environment." });
+      return;
+    }
+    setLoading(true);
+    setFeedback(null);
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+      options: {
+        captchaToken: captchaToken || undefined,
+      },
+    });
+    setLoading(false);
+    if (error) {
+      setFeedback({ kind: "err", text: error.message });
+      return;
+    }
+    await fetch("/api/account/bootstrap", { method: "POST" }).catch(() => undefined);
+    router.push(safeNext);
+    router.refresh();
+  }
+
   async function signInWithGoogle() {
     if (!adultConfirmed) {
       setFeedback({ kind: "err", text: "Please confirm you are 18+ and accept the DPDP Privacy Notice first." });
@@ -118,9 +148,47 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
           <p className="text-sm text-slate-600">
             {isEmployerFlow
               ? "Use your company email for instant domain verification, job posting, and GST invoices."
-              : "Email OTP or Google OAuth. Job seekers always stay 100% free."}
+              : "Email OTP, Password, or Google OAuth. Job seekers always stay 100% free."}
           </p>
         </div>
+
+      <div
+        role="group"
+        aria-label="Sign-in method"
+        className="grid grid-cols-2 rounded-xl border-2 border-[#0b1220] bg-slate-100 p-1 text-xs font-extrabold"
+      >
+        <button
+          type="button"
+          aria-pressed={authMode === "otp"}
+          onClick={() => {
+            setAuthMode("otp");
+            setFeedback(null);
+          }}
+          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+            authMode === "otp"
+              ? "bg-white text-[#0b1220] border border-[#0b1220] shadow-[1.5px_1.5px_0_#0b1220]"
+              : "text-slate-600 hover:text-[#0b1220]"
+          }`}
+        >
+          Email OTP
+        </button>
+        <button
+          type="button"
+          aria-pressed={authMode === "password"}
+          onClick={() => {
+            setAuthMode("password");
+            setStep("email");
+            setFeedback(null);
+          }}
+          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+            authMode === "password"
+              ? "bg-white text-[#0b1220] border border-[#0b1220] shadow-[1.5px_1.5px_0_#0b1220]"
+              : "text-slate-600 hover:text-[#0b1220]"
+          }`}
+        >
+          Password
+        </button>
+      </div>
 
       {feedback && (
         <div
@@ -137,7 +205,91 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
         </div>
       )}
 
-      {step === "email" ? (
+      {authMode === "password" ? (
+        <form onSubmit={signInWithPassword} className="space-y-4">
+          <div>
+            <label htmlFor="login-email-pw" className="block text-xs font-semibold text-slate-700 mb-1">
+              Email address *
+            </label>
+            <input
+              id="login-email-pw"
+              name="username"
+              type="email"
+              required
+              autoComplete="username"
+              spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
+              enterKeyHint="next"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="field-input"
+              placeholder="you@company.in"
+            />
+            <p className="field-error">Enter a valid email address.</p>
+          </div>
+
+          <div>
+            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 mb-1">
+              Password *
+            </label>
+            <div className="relative">
+              <input
+                id="login-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="current-password"
+                enterKeyHint="done"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="field-input !pr-11"
+                placeholder="Enter your password"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-pressed={showPassword}
+                aria-describedby="login-password-toggle-warning"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 hover:text-[#0b1220] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+              </button>
+              <span id="login-password-toggle-warning" className="sr-only">
+                Warning: this will display your password on the screen.
+              </span>
+            </div>
+            <p className="field-error">Enter your password (at least 8 characters).</p>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Forgot password? Switch to <strong>Email OTP</strong> above.
+            </p>
+          </div>
+
+          <label className="flex items-start gap-2 text-xs text-slate-600 leading-relaxed cursor-pointer">
+            <input
+              type="checkbox"
+              required
+              checked={adultConfirmed}
+              onChange={(e) => setAdultConfirmed(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300 accent-[var(--accent)]"
+            />
+            <span>
+              I confirm I am at least 18 years old and agree to the{" "}
+              <a href="/privacy" className="text-[var(--accent)] font-semibold underline">DPDP Privacy Notice</a> and{" "}
+              <a href="/terms" className="text-[var(--accent)] font-semibold underline">Terms</a>.
+            </span>
+          </label>
+
+          <TurnstileWidget onToken={setCaptchaToken} />
+
+          <button type="submit" disabled={loading} className="btn-primary w-full !py-2.5">
+            <Lock className="w-4 h-4" aria-hidden="true" />
+            {loading ? "Signing in..." : "Sign in with Password"}
+          </button>
+        </form>
+      ) : step === "email" ? (
         <form onSubmit={sendOtp} className="space-y-4">
           <div>
             <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 mb-1">

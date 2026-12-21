@@ -2,12 +2,16 @@
 -- STAGING / LOCAL DEMO ONLY — NEVER RUN ON PRODUCTION.
 -- Idempotent seed populating:
 --   - Passwordless confirmed admin user dev@viralinbound.in (profiles.role = 'admin', owner of Kestrel Pay)
---   - Synthetic seeker accounts (@example.in, unconfirmed placeholders; never login-capable)
+--   - Verified employer admin employer@kestrelpay.example.in (profiles.role = 'employer', admin of Kestrel Pay)
+--   - Pending/flagged agency owner agency@quickhire.example.in (profiles.role = 'employer', owner of QuickHire Consultants)
+--   - Active job seeker ananya.verma@example.in (profiles.role = 'seeker', applicant #1 on Free intern, saved job + alert)
+--   - Remaining synthetic seeker accounts (@example.in, unconfirmed placeholders; never login-capable)
+--   - Passwords are NEVER committed here; set per-environment in SQL Editor via extensions.crypt(..., extensions.gen_salt('bf'))
 --   - 4 companies (verified Kestrel Pay, 2 imported ATS, 1 pending agency QuickHire Consultants)
 --   - 1 non-PoC pending verification submission (linkedin_url) for QuickHire Consultants
 --   - 6 jobs (1 live paid native, 1 live Free native, 3 live imported ATS, 1 flagged scam job)
 --   - 25 applications (23 on Free job -> #1-#20 visible masked, #21-#23 locked; 2 on paid job -> pass + fail knockout)
---   - 1 saved job + 1 daily job alert for dev@viralinbound.in
+--   - Saved jobs + daily job alerts for dev@viralinbound.in and ananya.verma@example.in
 --   - 1 open fee_scam report on the flagged job
 --   - 1 pending team join request on Kestrel Pay
 --   - 3 ATS job sources + 3 source runs
@@ -275,8 +279,94 @@ values
   )
 on conflict (id) do nothing;
 
+-- Role-based staging test accounts (employer + agency owner; passwords set out-of-band, never in git)
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  confirmation_token, recovery_token, email_change_token_new, email_change,
+  raw_app_meta_data, raw_user_meta_data, is_super_admin, created_at, updated_at,
+  is_sso_user, is_anonymous
+)
+values
+  (
+    '00000000-0000-0000-0000-000000000000',
+    '10000000-0000-4000-8000-000000000002',
+    'authenticated', 'authenticated', 'employer@kestrelpay.example.in', '', now(),
+    '', '', '', '',
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"full_name":"Meera Rao (Employer)"}'::jsonb,
+    false, now() - interval '9 days', now(), false, false
+  ),
+  (
+    '00000000-0000-0000-0000-000000000000',
+    '10000000-0000-4000-8000-000000000003',
+    'authenticated', 'authenticated', 'agency@quickhire.example.in', '', now(),
+    '', '', '', '',
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"full_name":"Vikram Shah (Agency)"}'::jsonb,
+    false, now() - interval '8 days', now(), false, false
+  )
+on conflict (id) do nothing;
+
+insert into auth.identities (
+  id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+)
+values
+  (
+    '11000000-0000-4000-8000-000000000002',
+    '10000000-0000-4000-8000-000000000002',
+    '10000000-0000-4000-8000-000000000002',
+    jsonb_build_object('sub', '10000000-0000-4000-8000-000000000002', 'email', 'employer@kestrelpay.example.in', 'email_verified', true, 'phone_verified', false),
+    'email', now() - interval '1 day', now() - interval '9 days', now()
+  ),
+  (
+    '11000000-0000-4000-8000-000000000003',
+    '10000000-0000-4000-8000-000000000003',
+    '10000000-0000-4000-8000-000000000003',
+    jsonb_build_object('sub', '10000000-0000-4000-8000-000000000003', 'email', 'agency@quickhire.example.in', 'email_verified', true, 'phone_verified', false),
+    'email', now() - interval '1 day', now() - interval '8 days', now()
+  )
+on conflict (provider_id, provider) do nothing;
+
+insert into public.profiles (id, role, full_name, email, city)
+values
+  ('10000000-0000-4000-8000-000000000002', 'employer', 'Meera Rao (Employer)', 'employer@kestrelpay.example.in', 'Bengaluru'),
+  ('10000000-0000-4000-8000-000000000003', 'employer', 'Vikram Shah (Agency)', 'agency@quickhire.example.in', 'Patna')
+on conflict (id) do update
+  set role = excluded.role,
+      full_name = case when public.profiles.full_name = '' then excluded.full_name else public.profiles.full_name end,
+      email = excluded.email,
+      city = coalesce(public.profiles.city, excluded.city);
+
+insert into public.consents (id, user_id, purpose, notice_version, given_at)
+values
+  ('12000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'account_core', '2026-12-v2.1', now() - interval '9 days'),
+  ('12000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000003', 'account_core', '2026-12-v2.1', now() - interval '8 days'),
+  ('12000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000101', 'account_core', '2026-12-v2.1', now() - interval '10 days'),
+  ('12000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000101', 'job_alerts', '2026-12-v2.1', now() - interval '4 days')
+on conflict (id) do nothing;
+
+-- Promote Ananya Verma (applicant #1 on Free intern) to confirmed login-capable seeker account
+update auth.users
+set email_confirmed_at = coalesce(email_confirmed_at, now())
+where id = '10000000-0000-4000-8000-000000000101';
+
+insert into auth.identities (
+  id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+)
+values (
+  '11000000-0000-4000-8000-000000000101',
+  '10000000-0000-4000-8000-000000000101',
+  '10000000-0000-4000-8000-000000000101',
+  jsonb_build_object('sub', '10000000-0000-4000-8000-000000000101', 'email', 'ananya.verma@example.in', 'email_verified', true, 'phone_verified', false),
+  'email', now() - interval '1 day', now() - interval '10 days', now()
+)
+on conflict (provider_id, provider) do nothing;
+
 insert into public.company_members (company_id, user_id, role)
-values ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'owner')
+values
+  ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'owner'),
+  ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'admin'),
+  ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000003', 'owner')
 on conflict (company_id, user_id) do nothing;
 
 insert into public.company_verifications (
@@ -528,18 +618,29 @@ on conflict (job_id, seeker_id) do nothing;
 -- 6. Saved job, job alert, report, and pending team join request
 -- ---------------------------------------------------------------------------
 insert into public.saved_jobs (seeker_id, job_id)
-values ('10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003')
+values
+  ('10000000-0000-4000-8000-000000000001', '40000000-0000-4000-8000-000000000003'),
+  ('10000000-0000-4000-8000-000000000101', '40000000-0000-4000-8000-000000000003')
 on conflict (seeker_id, job_id) do nothing;
 
 insert into public.job_alerts (id, seeker_id, query, frequency, unsubscribe_token, active)
-values (
-  '60000000-0000-4000-8000-000000000001',
-  '10000000-0000-4000-8000-000000000001',
-  '{"q":"TypeScript","city":"Bengaluru"}'::jsonb,
-  'daily',
-  'staging-seed-unsub-token-0001',
-  true
-)
+values
+  (
+    '60000000-0000-4000-8000-000000000001',
+    '10000000-0000-4000-8000-000000000001',
+    '{"q":"TypeScript","city":"Bengaluru"}'::jsonb,
+    'daily',
+    'staging-seed-unsub-token-0001',
+    true
+  ),
+  (
+    '60000000-0000-4000-8000-000000000002',
+    '10000000-0000-4000-8000-000000000101',
+    '{"q":"Next.js","city":"Remote"}'::jsonb,
+    'daily',
+    'staging-seed-unsub-token-0002',
+    true
+  )
 on conflict (id) do nothing;
 
 insert into public.reports (
