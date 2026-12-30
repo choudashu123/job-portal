@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>JobPortal QuickFill</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="hdr">
+    <div class="brand">
+      <span class="badge">JP</span>
+      <div>
+        <h1>QuickFill</h1>
+        <p id="active-host" class="host">Checking active tab…</p>
+      </div>
+    </div>
+    <span class="pill-mv3">MV3</span>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Extension modes">
+    <button type="button" role="tab" class="tab active" data-tab="apply" aria-selected="true">Apply Fill</button>
+    <button type="button" role="tab" class="tab" data-tab="post" aria-selected="false">Job Fill</button>
+    <button type="button" role="tab" class="tab" data-tab="clip" aria-selected="false">Clip Job</button>
+  </nav>
+
+  <div id="status" class="status" role="status" hidden></div>
+
+  <!-- Tab 1: Seeker Application Auto-Fill -->
+  <section id="panel-apply" class="panel">
+    <div class="sync-row">
+      <input id="portal-url" type="url" placeholder="https://job-portal-mocha-rho-31.vercel.app" aria-label="Portal URL">
+      <button type="button" id="btn-sync" class="btn-sec btn-sm">Sync Profile</button>
+    </div>
+
+    <div class="action-bar">
+      <button type="button" id="btn-fill-app" class="btn-pri">Auto-Fill This Application</button>
+    </div>
+
+    <form id="profile-form" class="grid-form">
+      <label class="span-2">Full name
+        <input name="fullName" placeholder="Ananya Verma">
+      </label>
+      <label>Email
+        <input name="email" type="email" placeholder="ananya@example.in">
+      </label>
+      <label>Phone
+        <input name="phone" placeholder="+91 98765 43210">
+      </label>
+      <label>City
+        <input name="city" placeholder="Bengaluru">
+      </label>
+      <label>Notice (days)
+        <input name="noticePeriodDays" type="number" min="0" max="180" placeholder="15">
+      </label>
+      <label class="span-2">Headline / role
+        <input name="headline" placeholder="3 yrs TypeScript, Next.js, Postgres">
+      </label>
+      <label>Experience (yrs)
+        <input name="experienceYears" type="number" min="0" max="60" step="0.5" placeholder="3">
+      </label>
+      <label>Degree
+        <input name="degree" placeholder="B.Tech CSE">
+      </label>
+      <label>Current CTC (INR)
+        <input name="currentCtcInr" type="number" min="0" placeholder="1200000">
+      </label>
+      <label>Expected CTC (INR)
+        <input name="expectedCtcInr" type="number" min="0" placeholder="1800000">
+      </label>
+      <label class="span-2">Skills (comma separated)
+        <input name="skills" placeholder="TypeScript, Next.js, PostgreSQL">
+      </label>
+      <label class="span-2">LinkedIn URL
+        <input name="linkedin" type="url" placeholder="https://linkedin.com/in/...">
+      </label>
+      <label>GitHub URL
+        <input name="github" type="url" placeholder="https://github.com/...">
+      </label>
+      <label>Portfolio URL
+        <input name="portfolio" type="url" placeholder="https://...">
+      </label>
+      <label class="span-2">Short cover note
+        <textarea name="coverNote" rows="2" placeholder="I built production Next.js & Postgres systems..."></textarea>
+      </label>
+      <div class="span-2 btn-row">
+        <button type="submit" class="btn-sec">Save Profile Locally</button>
+        <button type="button" id="btn-clear-profile" class="btn-ghost">Reset</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Tab 2: Employer Quick Job Post Fill -->
+  <section id="panel-post" class="panel" hidden>
+    <div class="preset-row">
+      <button type="button" class="chip" data-preset="fullstack">Full-Stack</button>
+      <button type="button" class="chip" data-preset="intern">React Intern</button>
+      <button type="button" class="chip" data-preset="backend">Backend Go</button>
+    </div>
+
+    <label class="block-lbl">Paste raw JD text (optional — auto-parses locally)
+      <textarea id="raw-jd" rows="3" placeholder="Senior Next.js Engineer - Bengaluru (Hybrid) - ₹18-28 LPA - 3-6 yrs - Skills: TypeScript, Next.js, PostgreSQL"></textarea>
+    </label>
+    <div class="btn-row" style="margin-bottom: 10px;">
+      <button type="button" id="btn-parse-jd" class="btn-sec btn-sm">Parse JD</button>
+      <button type="button" id="btn-fill-job" class="btn-pri">Fill Job Post Form</button>
+    </div>
+
+    <form id="job-form" class="grid-form">
+      <label class="span-2">Role title
+        <input name="title" placeholder="Senior Next.js Engineer">
+      </label>
+      <label>Type
+        <select name="employmentType">
+          <option value="full_time">Full time</option>
+          <option value="internship">Internship</option>
+          <option value="contract">Contract</option>
+          <option value="part_time">Part time</option>
+        </select>
+      </label>
+      <label>Work mode
+        <select name="workMode">
+          <option value="hybrid">Hybrid</option>
+          <option value="remote">Remote</option>
+          <option value="onsite">On-site</option>
+        </select>
+      </label>
+      <label class="span-2">Cities (comma separated)
+        <input name="cities" placeholder="Bengaluru">
+      </label>
+      <label>Salary min (INR)
+        <input name="salaryMin" type="number" min="0" placeholder="1800000">
+      </label>
+      <label>Salary max (INR)
+        <input name="salaryMax" type="number" min="0" placeholder="2800000">
+      </label>
+      <label>Period
+        <select name="salaryPeriod">
+          <option value="year">Per year</option>
+          <option value="month">Per month</option>
+          <option value="stipend_month">Stipend / mo</option>
+        </select>
+      </label>
+      <label>Category
+        <select name="category">
+          <option value="engineering">Engineering</option>
+          <option value="product">Product</option>
+          <option value="design">Design</option>
+          <option value="data">Data &amp; AI</option>
+          <option value="operations">Operations</option>
+          <option value="marketing">Marketing</option>
+          <option value="sales">Sales</option>
+        </select>
+      </label>
+      <label>Exp min (yrs)
+        <input name="experienceMin" type="number" min="0" step="0.5" placeholder="2">
+      </label>
+      <label>Exp max (yrs)
+        <input name="experienceMax" type="number" min="0" step="0.5" placeholder="5">
+      </label>
+      <label class="span-2">Skills
+        <input name="skills" placeholder="TypeScript, Next.js, PostgreSQL">
+      </label>
+      <label class="span-2">Knockout screening Q1
+        <input name="screeningQ1" placeholder="Do you have 2+ yrs production TypeScript experience?">
+      </label>
+      <label class="span-2">JD HTML
+        <textarea name="descriptionHtml" rows="3"></textarea>
+      </label>
+    </form>
+  </section>
+
+  <!-- Tab 3: Local Job Clipper -->
+  <section id="panel-clip" class="panel" hidden>
+    <div class="btn-row" style="margin-bottom: 10px;">
+      <button type="button" id="btn-clip-job" class="btn-pri">Clip Active Job Page</button>
+      <button type="button" id="btn-export-clips" class="btn-sec btn-sm">Export JSON</button>
+    </div>
+    <p class="hint">Reads only the page you click on (schema.org JobPosting first, else page heading/title). Stored locally in your browser.</p>
+    <ul id="clip-list" class="clip-list"></ul>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

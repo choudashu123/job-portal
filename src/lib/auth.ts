@@ -16,6 +16,12 @@ export interface SessionContext {
  */
 export async function getSessionContext(): Promise<SessionContext> {
   if (!isSupabaseConfigured()) {
+    const isHostedDeployment = Boolean(process.env.VERCEL || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER);
+    const allowDemoAdmin = process.env.ALLOW_DEMO_ADMIN === "true";
+    // Fail closed on deployed hosts that accidentally lack Supabase env vars.
+    if (isHostedDeployment && !allowDemoAdmin) {
+      return { userId: null, email: null, role: null, isAdmin: false, isDemoMode: true };
+    }
     return {
       userId: "demo-user",
       email: "demo@example.in",

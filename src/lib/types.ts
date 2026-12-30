@@ -148,6 +148,7 @@ export interface ApplicationRecord {
   resume_url: string | null;
   status: ApplicationStatus;
   answers: Record<string, string>;
+  employer_notes?: string | null;
   jd_snapshot: {
     title: string;
     salary_min: number | null;

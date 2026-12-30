@@ -9,6 +9,7 @@ from importer.adapters import (
     parse_keka,
     parse_lever,
     parse_schema_org_html,
+    parse_smartrecruiters,
     parse_workable,
 )
 from importer.cleaner import is_demo_or_test_job, sanitize_and_strip_pii
@@ -23,17 +24,30 @@ class ImporterTests(unittest.TestCase):
         self.assertIsNone(match_india_location("Lahore, Punjab, Pakistan"))
         self.assertIsNone(match_india_location("San Francisco, CA", country_code="US"))
         self.assertEqual(match_india_location("Bangalore, KA")["city"], "Bengaluru")
+        self.assertEqual(match_india_location("BLR")["city"], "Bengaluru")
+        self.assertEqual(match_india_location("HYD, IN")["city"], "Hyderabad")
+        self.assertEqual(match_india_location("Madras")["city"], "Chennai")
+        self.assertEqual(match_india_location("Cochin")["city"], "Kochi")
+        self.assertEqual(match_india_location("Vadodara")["state_code"], "24")
         self.assertEqual(match_india_location("Gurgaon, Haryana")["city"], "Gurugram")
         self.assertEqual(match_india_location("Bhagalpur, Bihar")["state_code"], "10")
 
     def test_dpdp_cleaner_strips_recruiter_pii_and_scripts(self):
         cleaned_html, plain = sanitize_and_strip_pii(
-            '<p onclick="evil()">Call Priya at +91 98765 43210 or hr@acme.in</p><script>alert(1)</script>'
+            '<p onclick="evil()">Call Priya at +91 98765 43210 or hr@acme.in</p>'
+            '<a href="javascript:alert(1)">Bad link</a>'
+            '<a href="https://acme.in/roles">Good link</a>'
+            '<svg><script>alert(1)</script></svg>'
+            '<img src=x onerror=alert(1)>'
         )
         self.assertNotIn("98765", plain)
         self.assertNotIn("hr@acme.in", plain)
         self.assertNotIn("<script", cleaned_html.lower())
+        self.assertNotIn("<svg", cleaned_html.lower())
+        self.assertNotIn("javascript:", cleaned_html.lower())
+        self.assertNotIn("onerror", cleaned_html.lower())
         self.assertNotIn("onclick", cleaned_html.lower())
+        self.assertIn('href="https://acme.in/roles"', cleaned_html)
         self.assertTrue(is_demo_or_test_job("QA Test Posting - Do Not Apply", "ignore"))
 
     def test_ssrf_blocks_private_and_metadata_targets(self):
@@ -110,6 +124,48 @@ class ImporterTests(unittest.TestCase):
             {"data": [{"id": "kk-1", "title": "QA Engineer", "location": "Bengaluru", "description": "<p>Pytest</p>", "applyUrl": "https://acme.keka.com/careers/jobdetails/kk-1"}]},
         )
         self.assertEqual(len(keka_jobs), 1)
+
+    def test_smartrecruiters_uses_public_apply_url_and_isolates_bad_urls(self):
+        sr_jobs = parse_smartrecruiters(
+            "Acme India",
+            {
+                "content": [
+                    {
+                        "id": "9988",
+                        "name": "Platform Engineer",
+                        "ref": "https://api.smartrecruiters.com/v1/companies/acme/postings/9988",
+                        "location": {"city": "Bengaluru", "country": "IN"},
+                    }
+                ]
+            },
+        )
+        self.assertEqual(len(sr_jobs), 1)
+        self.assertEqual(sr_jobs[0].apply_url, "https://jobs.smartrecruiters.com/acme-india/9988")
+
+        gh_jobs = parse_greenhouse(
+            "Acme",
+            {
+                "jobs": [
+                    {
+                        "id": 1,
+                        "title": "Bad URL Role",
+                        "location": {"name": "Bengaluru, India"},
+                        "content": "<p>Test</p>",
+                        "absolute_url": "http://169.254.169.254/latest/meta-data/",
+                    },
+                    {
+                        "id": 2,
+                        "title": "Good Role",
+                        "location": {"name": "HYD, India"},
+                        "content": "<p>Valid role</p>",
+                        "absolute_url": "https://boards.greenhouse.io/acme/jobs/2",
+                    },
+                ]
+            },
+        )
+        self.assertEqual(len(gh_jobs), 1)
+        self.assertEqual(gh_jobs[0].title, "Good Role")
+        self.assertEqual(gh_jobs[0].primary_city, "Hyderabad")
 
 
 if __name__ == "__main__":

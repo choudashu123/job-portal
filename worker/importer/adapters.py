@@ -20,6 +20,18 @@ JSON_LD_RE = re.compile(
 )
 
 
+def _safe_apply_url(url: str) -> str | None:
+    try:
+        validate_public_https_url(url, resolve_dns=False)
+        return url
+    except ValueError:
+        return None
+
+
+def _slugify_company(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-") or "company"
+
+
 def parse_greenhouse(company_name: str, payload: dict[str, Any]) -> list[NormalizedJob]:
     out: list[NormalizedJob] = []
     for item in payload.get("jobs", []):
@@ -29,10 +41,9 @@ def parse_greenhouse(company_name: str, payload: dict[str, Any]) -> list[Normali
             continue
         html_desc, text_desc = sanitize_and_strip_pii(item.get("content", ""))
         title = (item.get("title") or "").strip()
-        apply_url = (item.get("absolute_url") or "").strip()
+        apply_url = _safe_apply_url((item.get("absolute_url") or "").strip())
         if not title or not apply_url or is_demo_or_test_job(title, text_desc):
             continue
-        validate_public_https_url(apply_url, resolve_dns=False)
         out.append(
             NormalizedJob(
                 source_type="greenhouse",
@@ -61,10 +72,9 @@ def parse_lever(company_name: str, items: list[dict[str, Any]]) -> list[Normaliz
             continue
         html_desc, text_desc = sanitize_and_strip_pii(item.get("description", ""))
         title = (item.get("text") or "").strip()
-        apply_url = (item.get("hostedUrl") or "").strip()
+        apply_url = _safe_apply_url((item.get("hostedUrl") or "").strip())
         if not title or not apply_url or is_demo_or_test_job(title, text_desc):
             continue
-        validate_public_https_url(apply_url, resolve_dns=False)
         work_mode = (item.get("workplaceType") or "onsite").lower()
         if work_mode not in ("onsite", "remote", "hybrid"):
             work_mode = "onsite"
@@ -95,10 +105,9 @@ def parse_ashby(company_name: str, payload: dict[str, Any]) -> list[NormalizedJo
             continue
         html_desc, text_desc = sanitize_and_strip_pii(item.get("descriptionHtml") or item.get("descriptionPlain") or "")
         title = (item.get("title") or "").strip()
-        apply_url = (item.get("jobUrl") or item.get("applyUrl") or "").strip()
+        apply_url = _safe_apply_url((item.get("jobUrl") or item.get("applyUrl") or "").strip())
         if not title or not apply_url or is_demo_or_test_job(title, text_desc):
             continue
-        validate_public_https_url(apply_url, resolve_dns=False)
         out.append(
             NormalizedJob(
                 source_type="ashby",
@@ -118,6 +127,7 @@ def parse_ashby(company_name: str, payload: dict[str, Any]) -> list[NormalizedJo
 
 def parse_smartrecruiters(company_name: str, payload: dict[str, Any]) -> list[NormalizedJob]:
     out: list[NormalizedJob] = []
+    company_slug = _slugify_company(company_name)
     for item in payload.get("content", []):
         loc = item.get("location") or {}
         loc_raw = f"{loc.get('city', '')}, {loc.get('region', '')}"
@@ -125,14 +135,17 @@ def parse_smartrecruiters(company_name: str, payload: dict[str, Any]) -> list[No
         if not india_loc:
             continue
         title = (item.get("name") or "").strip()
-        ref = (item.get("ref") or "").strip()
-        apply_url = ref if ref.startswith("https://") else f"https://jobs.smartrecruiters.com/{company_name}/{item.get('id')}"
-        if not title or is_demo_or_test_job(title, ""):
+        job_id = str(item.get("id") or "").strip()
+        raw_apply_url = (item.get("applyUrl") or "").strip()
+        # SmartRecruiters `ref` points to the JSON API endpoint, never the human apply page.
+        candidate_url = raw_apply_url or f"https://jobs.smartrecruiters.com/{company_slug}/{job_id}"
+        apply_url = _safe_apply_url(candidate_url) if job_id or raw_apply_url else None
+        if not title or not apply_url or is_demo_or_test_job(title, ""):
             continue
         out.append(
             NormalizedJob(
                 source_type="smartrecruiters",
-                external_id=str(item["id"]),
+                external_id=job_id or apply_url,
                 company_name=company_name,
                 title=title,
                 description_html="",
@@ -158,10 +171,9 @@ def parse_workable(company_name: str, payload: dict[str, Any]) -> list[Normalize
             continue
         html_desc, text_desc = sanitize_and_strip_pii(item.get("description") or "")
         title = (item.get("title") or "").strip()
-        apply_url = (item.get("url") or item.get("application_url") or "").strip()
+        apply_url = _safe_apply_url((item.get("url") or item.get("application_url") or "").strip())
         if not title or not apply_url or is_demo_or_test_job(title, text_desc):
             continue
-        validate_public_https_url(apply_url, resolve_dns=False)
         work_mode = "remote" if item.get("telecommuting") else "onsite"
         out.append(
             NormalizedJob(
@@ -192,10 +204,9 @@ def parse_keka(company_name: str, payload: dict[str, Any] | list[dict[str, Any]]
             continue
         html_desc, text_desc = sanitize_and_strip_pii(item.get("description") or item.get("jobDescription") or "")
         title = (item.get("title") or item.get("jobTitle") or "").strip()
-        apply_url = (item.get("applyUrl") or item.get("jobUrl") or item.get("url") or "").strip()
+        apply_url = _safe_apply_url((item.get("applyUrl") or item.get("jobUrl") or item.get("url") or "").strip())
         if not title or not apply_url or is_demo_or_test_job(title, text_desc):
             continue
-        validate_public_https_url(apply_url, resolve_dns=False)
         out.append(
             NormalizedJob(
                 source_type="keka",
@@ -237,10 +248,9 @@ def parse_schema_org_html(company_name: str, page_url: str, page_html: str) -> l
 
             html_desc, text_desc = sanitize_and_strip_pii(node.get("description", ""))
             title = (node.get("title") or "").strip()
-            apply_url = (node.get("url") or page_url).strip()
-            if not title or is_demo_or_test_job(title, text_desc):
+            apply_url = _safe_apply_url((node.get("url") or page_url).strip())
+            if not title or not apply_url or is_demo_or_test_job(title, text_desc):
                 continue
-            validate_public_https_url(apply_url, resolve_dns=False)
             out.append(
                 NormalizedJob(
                     source_type="schema_org",

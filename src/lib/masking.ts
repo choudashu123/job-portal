@@ -18,6 +18,8 @@ export interface MaskedApplicantView {
   notice_period_days: number | null;
   resume_url: string | null;
   answers: Record<string, string> | null;
+  /** Recruiter notes visible only to employer/admin for unlocked applicants. */
+  employer_notes: string | null;
   /** Screening answers paired with prompts + per-question knockout result (null when locked). */
   screening: ScreeningAnswerView[] | null;
   /** true = passed all knockout rules, false = failed ≥1, null = no rules / locked. */
@@ -71,6 +73,7 @@ export function maskApplicantsForEmployer(
         notice_period_days: null,
         resume_url: null,
         answers: null,
+        employer_notes: null,
         screening: null,
         knockout_passed: null,
         contacts_masked: true,
@@ -94,6 +97,7 @@ export function maskApplicantsForEmployer(
       notice_period_days: app.notice_period_days,
       resume_url: stripContacts ? null : app.resume_url,
       answers: app.answers,
+      employer_notes: app.employer_notes ?? null,
       screening: knockout.answers,
       knockout_passed: knockout.passed,
       contacts_masked: stripContacts,

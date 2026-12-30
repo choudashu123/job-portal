@@ -3,6 +3,7 @@ import { APP_CONFIG, isSupabaseConfigured } from "@/lib/config";
 import type { DemoStore } from "@/lib/demo-data";
 import { sendEmail } from "@/lib/email";
 import { calculateGst, formatGstDocNumber, getIndianFinancialYear } from "@/lib/gst";
+import { escapeHtml } from "@/lib/html";
 import {
   applyAccountUpdate,
   DPDP_PURPOSES,
@@ -52,6 +53,7 @@ import type {
   WorkMode,
 } from "@/lib/types";
 import { canGrantCompanyVerification, validateVerificationSubmission } from "@/lib/verification";
+import { validateSafeExternalHttpsUrl } from "@/lib/url-safety";
 
 export function attachCompany(job: JobRecord, companies: CompanyRecord[]): JobRecord {
   const company = companies.find((c) => c.id === job.company_id);
@@ -289,7 +291,7 @@ export async function applyToJob(input: {
       to: res.application.seeker_email,
       stream: "transactional",
       subject: `Application received: ${res.application.job_title || "Role"} at ${res.application.company_name || "Employer"}`,
-      html: `<p>Hi ${res.application.seeker_name},</p><p>Your application for <strong>${res.application.job_title || "the role"}</strong> at <strong>${res.application.company_name || "the employer"}</strong> was saved with a frozen JD snapshot.</p><p>Track updates anytime in your <a href="${APP_CONFIG.appUrl}/seeker">Seeker Dashboard</a>.</p>`,
+      html: `<p>Hi ${escapeHtml(res.application.seeker_name)},</p><p>Your application for <strong>${escapeHtml(res.application.job_title || "the role")}</strong> at <strong>${escapeHtml(res.application.company_name || "the employer")}</strong> was saved with a frozen JD snapshot.</p><p>Track updates anytime in your <a href="${APP_CONFIG.appUrl}/seeker">Seeker Dashboard</a>.</p>`,
     }).catch(() => undefined);
   }
   return res;
@@ -622,16 +624,21 @@ export async function getMaskedApplicantsForJob(jobId: string, actorUserId?: str
   return { job, ...masked };
 }
 
-export async function updateApplicationStatus(applicationId: string, status: ApplicationStatus, actorUserId?: string | null) {
+export async function updateApplicationStatus(
+  applicationId: string,
+  status: ApplicationStatus | undefined,
+  actorUserId?: string | null,
+  employerNotes?: string | null
+) {
   if (isSupabaseConfigured()) {
     if (!actorUserId) return null;
-    return sb.sbUpdateApplicationStatus(applicationId, status, actorUserId);
+    return sb.sbUpdateApplicationStatus(applicationId, status, actorUserId, employerNotes);
   }
 
   const updated = await mutateLocalStore<ApplicationRecord | null>((store) => {
     const app = store.applications.find((a) => a.id === applicationId);
     if (!app) return null;
-    if (app.status === "withdrawn") {
+    if (status && app.status === "withdrawn") {
       throw new sb.ApplicationLockedError("The candidate withdrew this application; its status can't be changed.");
     }
     const job = store.jobs.find((j) => j.id === app.job_id);
@@ -644,17 +651,22 @@ export async function updateApplicationStatus(applicationId: string, status: App
         throw new sb.ApplicationLockedError(`Applicant is locked beyond #${cap} on a Free post. Upgrade the job to manage them.`);
       }
     }
-    app.status = status;
-    app.status_updated_at = new Date().toISOString();
+    if (status) {
+      app.status = status;
+      app.status_updated_at = new Date().toISOString();
+    }
+    if (employerNotes !== undefined) {
+      app.employer_notes = employerNotes ? employerNotes.trim().slice(0, 1000) : null;
+    }
     return app;
   });
 
-  if (updated?.seeker_email && ["shortlisted", "interview", "offer", "hired", "rejected"].includes(status)) {
+  if (updated?.seeker_email && status && ["shortlisted", "interview", "offer", "hired", "rejected"].includes(status)) {
     await sendEmail({
       to: updated.seeker_email,
       stream: "transactional",
       subject: `Application update: ${updated.job_title || updated.jd_snapshot.title} (${status})`,
-      html: `<p>Hi ${updated.seeker_name || "there"},</p><p><strong>${updated.company_name || "The employer"}</strong> updated your application status for <strong>${updated.job_title || updated.jd_snapshot.title}</strong> to <strong style="text-transform:capitalize;">${status}</strong>.</p><p><a href="${APP_CONFIG.appUrl}/seeker">View application status</a></p>`,
+      html: `<p>Hi ${escapeHtml(updated.seeker_name || "there")},</p><p><strong>${escapeHtml(updated.company_name || "The employer")}</strong> updated your application status for <strong>${escapeHtml(updated.job_title || updated.jd_snapshot.title)}</strong> to <strong style="text-transform:capitalize;">${escapeHtml(status)}</strong>.</p><p><a href="${APP_CONFIG.appUrl}/seeker">View application status</a></p>`,
     }).catch(() => undefined);
   }
 
@@ -1203,6 +1215,66 @@ export async function toggleImportSource(sourceId: string, active: boolean) {
     if (!source) return null;
     source.active = active;
     return source;
+  });
+}
+
+export async function createImportSource(input: {
+  sourceType: "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "keka" | "schema_org";
+  companyName: string;
+  boardToken?: string | null;
+  feedUrl?: string | null;
+}) {
+  const needsFeedUrl = input.sourceType === "keka" || input.sourceType === "schema_org";
+  const cleanedToken = input.boardToken?.trim() || null;
+  const cleanedFeedUrl = input.feedUrl?.trim() || null;
+
+  if (needsFeedUrl) {
+    if (!cleanedFeedUrl || !validateSafeExternalHttpsUrl(cleanedFeedUrl)) {
+      return { ok: false as const, error: "Provide a valid public HTTPS feed URL." };
+    }
+  } else if (!cleanedToken || !/^[a-zA-Z0-9._-]{2,80}$/.test(cleanedToken)) {
+    return { ok: false as const, error: "Provide a valid board token (letters, digits, '.', '_' or '-')." };
+  }
+
+  if (cleanedFeedUrl && !validateSafeExternalHttpsUrl(cleanedFeedUrl)) {
+    return { ok: false as const, error: "Feed URL must be a valid public HTTPS URL." };
+  }
+
+  if (isSupabaseConfigured()) {
+    return sb.sbCreateImportSource({
+      sourceType: input.sourceType,
+      companyName: input.companyName.trim(),
+      boardToken: cleanedToken,
+      feedUrl: cleanedFeedUrl,
+    });
+  }
+
+  return mutateLocalStore((store) => {
+    const duplicate = store.sources.find(
+      (s) =>
+        s.source_type === input.sourceType &&
+        (cleanedToken ? s.board_token?.toLowerCase() === cleanedToken.toLowerCase() : s.feed_url === cleanedFeedUrl)
+    );
+    if (duplicate) {
+      return { ok: false as const, error: "An ATS source with that adapter and token/URL already exists." };
+    }
+    const source = {
+      id: `src-${crypto.randomUUID().slice(0, 8)}`,
+      source_type: input.sourceType,
+      company_name: input.companyName.trim(),
+      board_token: cleanedToken,
+      feed_url: cleanedFeedUrl,
+      active: true,
+      robots_ok: true,
+      consecutive_failures: 0,
+      last_run_at: null,
+      last_status: "pending",
+      last_fetched: 0,
+      last_inserted: 0,
+      last_expired: 0,
+    };
+    store.sources.unshift(source);
+    return { ok: true as const, source };
   });
 }
 

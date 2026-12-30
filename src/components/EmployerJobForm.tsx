@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, CreditCard, Plus, ShieldAlert, Users } from "lucide-react";
+import { CheckCircle2, CreditCard, Plus, ShieldAlert, Trash2, Users } from "lucide-react";
+import type { ScreeningQuestion } from "@/lib/types";
 
 const DEFAULT_DESCRIPTION = "<p>Describe role responsibilities, tech stack, and interview process.</p>";
 
@@ -26,8 +27,21 @@ export function EmployerJobForm({
   const [salaryMax, setSalaryMax] = useState("2200000");
   const [salaryPeriod, setSalaryPeriod] = useState("year");
   const [bondDisclosure, setBondDisclosure] = useState("none");
+  const [bondDetails, setBondDetails] = useState("");
+  const [experienceMin, setExperienceMin] = useState("1");
+  const [experienceMax, setExperienceMax] = useState("4");
+  const [noticePeriodMaxDays, setNoticePeriodMaxDays] = useState("30");
+  const [category, setCategory] = useState("engineering");
   const [skillsRaw, setSkillsRaw] = useState("TypeScript, Next.js, PostgreSQL");
-  const [question1, setQuestion1] = useState("Do you have hands-on production experience with our core stack?");
+  const [questions, setQuestions] = useState<ScreeningQuestion[]>([
+    {
+      id: "sq-1",
+      prompt: "Do you have hands-on production experience with our core stack?",
+      type: "yes_no",
+      required: true,
+      knockout_value: "yes",
+    },
+  ]);
   const [isFreePost, setIsFreePost] = useState(freeEligible);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -90,13 +104,21 @@ export function EmployerJobForm({
         salaryMin: parsedMin,
         salaryMax: parsedMax,
         salaryPeriod,
+        experienceMin: Math.max(0, Number.parseFloat(experienceMin) || 0),
+        experienceMax: experienceMax.trim() ? Number.parseFloat(experienceMax) : null,
+        noticePeriodMaxDays: noticePeriodMaxDays.trim() ? Number.parseInt(noticePeriodMaxDays, 10) : null,
         bondDisclosure,
+        bondDetails: bondDisclosure === "disclosed" ? bondDetails.trim() || null : null,
         skills: skillsRaw.split(",").map((s) => s.trim()).filter(Boolean),
-        category: "engineering",
+        category: category.trim() || "engineering",
         isFreePost,
-        screeningQuestions: question1.trim()
-          ? [{ id: "sq-1", prompt: question1.trim(), type: "yes_no", required: true, knockout_value: "yes" }]
-          : [],
+        screeningQuestions: questions
+          .filter((q) => q.prompt.trim().length >= 5)
+          .map((q) => ({
+            ...q,
+            prompt: q.prompt.trim(),
+            knockout_value: q.type === "yes_no" && q.knockout_value ? q.knockout_value : undefined,
+          })),
       }),
     });
     const data = await res.json();
@@ -279,20 +301,131 @@ export function EmployerJobForm({
         </div>
       </div>
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div>
+          <label htmlFor="exp-min" className="block text-sm font-medium text-slate-800 mb-1">Experience min (yrs)</label>
+          <input id="exp-min" name="experienceMin" type="number" min={0} max={50} step="0.5" value={experienceMin} onChange={(e) => setExperienceMin(e.target.value)} className="field-input" />
+        </div>
+        <div>
+          <label htmlFor="exp-max" className="block text-sm font-medium text-slate-800 mb-1">Experience max (yrs)</label>
+          <input id="exp-max" name="experienceMax" type="number" min={0} max={50} step="0.5" value={experienceMax} onChange={(e) => setExperienceMax(e.target.value)} className="field-input" />
+        </div>
+        <div>
+          <label htmlFor="notice-max" className="block text-sm font-medium text-slate-800 mb-1">Max notice (days)</label>
+          <input id="notice-max" name="noticePeriodMaxDays" type="number" min={0} max={180} value={noticePeriodMaxDays} onChange={(e) => setNoticePeriodMaxDays(e.target.value)} className="field-input" />
+        </div>
+        <div>
+          <label htmlFor="job-category" className="block text-sm font-medium text-slate-800 mb-1">Category</label>
+          <select id="job-category" name="category" value={category} onChange={(e) => setCategory(e.target.value)} className="field-input">
+            <option value="engineering">Engineering</option>
+            <option value="product">Product</option>
+            <option value="design">Design</option>
+            <option value="data">Data &amp; AI</option>
+            <option value="operations">Operations</option>
+            <option value="marketing">Marketing &amp; Growth</option>
+            <option value="sales">Sales</option>
+            <option value="finance">Finance</option>
+          </select>
+        </div>
+      </div>
+
+      {bondDisclosure === "disclosed" && (
+        <div>
+          <label htmlFor="job-bond-details" className="block text-sm font-medium text-slate-800 mb-1">Bond / service agreement details</label>
+          <input id="job-bond-details" name="bondDetails" maxLength={500} value={bondDetails} onChange={(e) => setBondDetails(e.target.value)} className="field-input" placeholder="e.g. 12-month training agreement, ₹50,000 buyout clause" />
+        </div>
+      )}
+
       <div>
         <label htmlFor="job-skills" className="block text-sm font-medium text-slate-800 mb-1">Skills (comma separated)</label>
-        <input id="job-skills" value={skillsRaw} onChange={(e) => setSkillsRaw(e.target.value)} className="field-input" />
+        <input id="job-skills" name="skills" value={skillsRaw} onChange={(e) => setSkillsRaw(e.target.value)} className="field-input" />
       </div>
 
       <div>
         <label htmlFor="job-desc" className="block text-sm font-medium text-slate-800 mb-1">Job description (HTML allowed, sanitized server-side)</label>
-        <textarea id="job-desc" required minLength={20} rows={5} value={description} onChange={(e) => setDescription(e.target.value)} className="field-input font-mono text-xs" />
+        <textarea id="job-desc" name="descriptionHtml" required minLength={20} rows={5} value={description} onChange={(e) => setDescription(e.target.value)} className="field-input font-mono text-xs" />
       </div>
 
-      <div>
-        <label htmlFor="job-sq1" className="block text-sm font-medium text-slate-800 mb-1">Knockout screening question (Yes/No — cuts poor-fit volume)</label>
-        <input id="job-sq1" value={question1} onChange={(e) => setQuestion1(e.target.value)} className="field-input" />
-      </div>
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-medium text-slate-800">Knockout screening questions (up to 5 — cuts poor-fit volume)</legend>
+        {questions.map((q, i) => (
+          <div key={q.id} className="grid grid-cols-1 sm:grid-cols-[1fr_120px_130px_auto] gap-2 items-center rounded-xl border border-slate-200 p-3">
+            <input
+              aria-label={`Screening question ${i + 1}`}
+              value={q.prompt}
+              maxLength={200}
+              onChange={(e) =>
+                setQuestions((qs) => qs.map((item, idx) => (idx === i ? { ...item, prompt: e.target.value } : item)))
+              }
+              className="field-input"
+              placeholder="e.g. Can you join within 30 days?"
+            />
+            <select
+              aria-label={`Question ${i + 1} type`}
+              value={q.type}
+              onChange={(e) =>
+                setQuestions((qs) =>
+                  qs.map((item, idx) =>
+                    idx === i ? { ...item, type: e.target.value as ScreeningQuestion["type"], knockout_value: undefined } : item
+                  )
+                )
+              }
+              className="field-input !text-xs"
+            >
+              <option value="yes_no">Yes / No</option>
+              <option value="text">Text</option>
+              <option value="number">Number</option>
+            </select>
+            {q.type === "yes_no" ? (
+              <select
+                aria-label={`Question ${i + 1} knockout`}
+                value={q.knockout_value ?? ""}
+                onChange={(e) =>
+                  setQuestions((qs) =>
+                    qs.map((item, idx) => (idx === i ? { ...item, knockout_value: e.target.value || undefined } : item))
+                  )
+                }
+                className="field-input !text-xs"
+              >
+                <option value="">No knockout</option>
+                <option value="yes">Must answer Yes</option>
+                <option value="no">Must answer No</option>
+              </select>
+            ) : (
+              <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={q.required}
+                  onChange={(e) =>
+                    setQuestions((qs) => qs.map((item, idx) => (idx === i ? { ...item, required: e.target.checked } : item)))
+                  }
+                />
+                Required
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))}
+              aria-label={`Remove question ${i + 1}`}
+              className="p-2 rounded-lg text-red-700 hover:bg-red-50 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        {questions.length < 5 && (
+          <button
+            type="button"
+            onClick={() =>
+              setQuestions((qs) => [...qs, { id: `sq-${Date.now().toString(36)}`, prompt: "", type: "yes_no", required: true }])
+            }
+            className="btn-secondary !py-1.5 !px-3 !text-xs"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            Add screening question
+          </button>
+        )}
+      </fieldset>
 
       <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 flex items-start gap-2 text-xs text-slate-600">
         <ShieldAlert className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />

@@ -12,7 +12,8 @@ export async function GET(
   const { jobId } = await context.params;
   const job = await getJobById(jobId);
 
-  if (!job || job.status !== "live" || job.apply_type !== "external" || !job.apply_url) {
+  const expired = job ? new Date(job.valid_through).getTime() <= Date.now() : true;
+  if (!job || job.status !== "live" || expired || job.apply_type !== "external" || !job.apply_url) {
     return NextResponse.json({ error: "External job link not found or expired." }, { status: 404 });
   }
 

@@ -47,3 +47,15 @@ To reset demo data, delete `.data/portal-store.json` (or set a fresh `JOB_PORTAL
 5. **Employer edit & refresh:** on `/employer`, click **Edit** on the paid job. Change the salary and it stays live; change the title and it says "back in moderation review". **Refresh (1 credit)** moves a paid job to the top with 30 more days, and the credits card drops by 1. Free posts can't be refreshed; they must be upgraded instead.
 6. **Team:** `/employer/team` lists members with roles, plus pending join requests (owner/admin approval).
 7. **Admin:** the *Verification* queue shows submitted evidence. QuickHire's LinkedIn-only submission can't be verified (the button is disabled), but **Reject** works. The **Billing & Ledger** tab shows invoices with the CGST/SGST/IGST split, the credit ledger and per-company balances.
+
+---
+
+## v0.4.0 additions (≈2 min) — pipeline notes, ATS ops & QuickFill extension
+
+1. **Multi-question job post:** open `/employer/jobs/new`. Add a second screening question, set experience min/max, notice period, category, and optional bond details.
+2. **Pipeline filters & recruiter notes:** open **Manage applicants** on a role. Filter by status pills (`Applied`, `Shortlisted`, etc.), search candidates, and save an internal recruiter note (locked #21+ Free-tier applicants stay strictly blocked).
+3. **Admin Add ATS Source:** open `/admin` → **ATS Sources**. Add a Greenhouse/Lever/Ashby token or HTTPS Keka/schema.org feed URL — SSRF/HTTPS checks and duplicate blocking run server-side.
+4. **Chrome Extension (`extension/`):** load `extension/` unpacked in `chrome://extensions`:
+   - **Apply Fill:** save your profile (or click **Sync Profile** while logged in) and click **Auto-Fill This Application** on `/jobs/[slug]` or any public ATS form.
+   - **Job Fill:** click a preset or paste raw JD text → **Parse JD** → **Fill Job Post Form** on `/employer/jobs/new`.
+   - **Clip Job:** click **Clip Active Job Page** on any job listing to save `schema.org/JobPosting` metadata locally and export JSON.

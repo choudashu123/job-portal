@@ -3,10 +3,15 @@ import { z } from "zod";
 import { getSessionContext } from "@/lib/auth";
 import { ApplicationLockedError, updateApplicationStatus } from "@/lib/repository";
 
-const statusSchema = z.object({
-  // "withdrawn" is seeker-only; employers can never set it.
-  status: z.enum(["applied", "viewed", "shortlisted", "interview", "offer", "hired", "rejected"]),
-});
+const updateSchema = z
+  .object({
+    // "withdrawn" is seeker-only; employers can never set it.
+    status: z.enum(["applied", "viewed", "shortlisted", "interview", "offer", "hired", "rejected"]).optional(),
+    employerNotes: z.string().max(1000).nullable().optional(),
+  })
+  .refine((d) => d.status !== undefined || d.employerNotes !== undefined, {
+    message: "Provide a status or recruiter note update.",
+  });
 
 export async function PATCH(
   req: Request,
@@ -17,13 +22,18 @@ export async function PATCH(
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
   const { applicationId } = await context.params;
-  const parsed = statusSchema.safeParse(await req.json().catch(() => null));
+  const parsed = updateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid application status." }, { status: 400 });
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid application update." }, { status: 400 });
   }
   let updated;
   try {
-    updated = await updateApplicationStatus(applicationId, parsed.data.status, session.userId);
+    updated = await updateApplicationStatus(
+      applicationId,
+      parsed.data.status,
+      session.userId,
+      parsed.data.employerNotes
+    );
   } catch (err) {
     if (err instanceof ApplicationLockedError) {
       return NextResponse.json({ error: err.message }, { status: 409 });

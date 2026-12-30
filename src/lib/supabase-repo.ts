@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { APP_CONFIG } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
 import { INDIAN_STATES, formatInrFromPaise } from "@/lib/gst";
+import { escapeHtml } from "@/lib/html";
 import { generateGstInvoicePdf } from "@/lib/invoice-pdf";
 import { maskApplicantsForEmployer, type MaskedApplicantView } from "@/lib/masking";
 import { normalizeAnnualInr, normalizeCity, slugify } from "@/lib/normalize";
@@ -201,7 +202,7 @@ export async function sbApplyToJob(input: {
     to: input.seekerEmail.trim().toLowerCase(),
     stream: "transactional",
     subject: `Application received: ${job.title} at ${job.company?.name || "Employer"}`,
-    html: `<p>Hi ${input.seekerName.trim()},</p><p>Your application for <strong>${job.title}</strong> at <strong>${job.company?.name || "the employer"}</strong> was submitted with a frozen JD snapshot.</p><p>Track updates anytime in your <a href="${APP_CONFIG.appUrl}/seeker">Seeker Dashboard</a>.</p>`,
+    html: `<p>Hi ${escapeHtml(input.seekerName.trim())},</p><p>Your application for <strong>${escapeHtml(job.title)}</strong> at <strong>${escapeHtml(job.company?.name || "the employer")}</strong> was submitted with a frozen JD snapshot.</p><p>Track updates anytime in your <a href="${APP_CONFIG.appUrl}/seeker">Seeker Dashboard</a>.</p>`,
   }).catch(() => undefined);
 
   return {
@@ -254,7 +255,7 @@ export async function sbCreateJobReport(input: {
       to: adminEmail,
       stream: "transactional",
       subject: `[Report] ${input.reason} on job ${input.jobId || "company"}`,
-      html: `<p>New report submitted (${input.reason}):</p><p>${input.details}</p><p><a href="${APP_CONFIG.appUrl}/admin">Open Moderation Queue</a></p>`,
+      html: `<p>New report submitted (${escapeHtml(input.reason)}):</p><p>${escapeHtml(input.details)}</p><p><a href="${APP_CONFIG.appUrl}/admin">Open Moderation Queue</a></p>`,
     }).catch(() => undefined);
   }
 
@@ -534,6 +535,7 @@ export async function sbGetMaskedApplicantsForJob(
         resume_url: signedResumeUrl,
         status: r.status as ApplicationStatus,
         answers: (r.answers as Record<string, string>) || {},
+        employer_notes: (r.employer_notes as string | null) ?? null,
         jd_snapshot: r.jd_snapshot as ApplicationRecord["jd_snapshot"],
         created_at: String(r.created_at),
         status_updated_at: String(r.status_updated_at),
@@ -553,8 +555,9 @@ export async function sbGetMaskedApplicantsForJob(
 
 export async function sbUpdateApplicationStatus(
   applicationId: string,
-  status: ApplicationStatus,
-  actorUserId: string
+  status: ApplicationStatus | undefined,
+  actorUserId: string,
+  employerNotes?: string | null
 ) {
   const db = requireAdminDb();
   const { data: appRow } = await db
@@ -583,7 +586,7 @@ export async function sbUpdateApplicationStatus(
     .maybeSingle();
   if (!member) return null;
 
-  if (appRow.status === "withdrawn") {
+  if (status && appRow.status === "withdrawn") {
     throw new ApplicationLockedError("The candidate withdrew this application; its status can't be changed.");
   }
   if (job.is_free_post) {
@@ -599,13 +602,18 @@ export async function sbUpdateApplicationStatus(
   }
 
   const nowIso = new Date().toISOString();
-  const updatePayload: Record<string, unknown> = {
-    status,
-    status_updated_at: nowIso,
-  };
-  if (!appRow.first_viewed_at && status !== "applied") {
-    updatePayload.first_viewed_at = nowIso;
+  const updatePayload: Record<string, unknown> = {};
+  if (status) {
+    updatePayload.status = status;
+    updatePayload.status_updated_at = nowIso;
+    if (!appRow.first_viewed_at && status !== "applied") {
+      updatePayload.first_viewed_at = nowIso;
+    }
   }
+  if (employerNotes !== undefined) {
+    updatePayload.employer_notes = employerNotes ? employerNotes.trim().slice(0, 1000) : null;
+  }
+  if (Object.keys(updatePayload).length === 0) return appRow;
 
   const { data: updated, error } = await db
     .from("applications")
@@ -617,12 +625,12 @@ export async function sbUpdateApplicationStatus(
   if (error || !updated) return null;
 
   const seekerProfile = appRow.profile as unknown as { full_name?: string; email?: string } | null;
-  if (seekerProfile?.email && ["shortlisted", "interview", "offer", "hired", "rejected"].includes(status)) {
+  if (seekerProfile?.email && status && ["shortlisted", "interview", "offer", "hired", "rejected"].includes(status)) {
     await sendEmail({
       to: seekerProfile.email,
       stream: "transactional",
       subject: `Application update: ${job.title} (${status})`,
-      html: `<p>Hi ${seekerProfile.full_name || "there"},</p><p><strong>${job.company?.name || "The employer"}</strong> updated your application status for <strong>${job.title}</strong> to <strong style="text-transform:capitalize;">${status}</strong>.</p><p><a href="${APP_CONFIG.appUrl}/seeker">View application status</a></p>`,
+      html: `<p>Hi ${escapeHtml(seekerProfile.full_name || "there")},</p><p><strong>${escapeHtml(job.company?.name || "The employer")}</strong> updated your application status for <strong>${escapeHtml(job.title)}</strong> to <strong style="text-transform:capitalize;">${escapeHtml(status)}</strong>.</p><p><a href="${APP_CONFIG.appUrl}/seeker">View application status</a></p>`,
     }).catch(() => undefined);
   }
 
@@ -795,7 +803,7 @@ export async function sbFulfillPaidOrder(input: {
           to: buyerEmail,
           stream: "transactional",
           subject: `Tax Invoice ${invoice.invoice_number} — ${formatInrFromPaise(invoice.total_paise)}`,
-          html: `<p>Thank you for your purchase on ${APP_CONFIG.appName}.</p><p><strong>Invoice:</strong> ${invoice.invoice_number}<br/><strong>Amount:</strong> ${formatInrFromPaise(invoice.total_paise)} (incl. 18% GST)<br/><strong>Credits added:</strong> ${fulfilled.credits_added ?? ""}</p><p><a href="${APP_CONFIG.appUrl}/employer/billing">Download GST Invoice PDF</a></p>`,
+          html: `<p>Thank you for your purchase on ${escapeHtml(APP_CONFIG.appName)}.</p><p><strong>Invoice:</strong> ${escapeHtml(invoice.invoice_number)}<br/><strong>Amount:</strong> ${escapeHtml(formatInrFromPaise(invoice.total_paise))} (incl. 18% GST)<br/><strong>Credits added:</strong> ${escapeHtml(fulfilled.credits_added ?? "")}</p><p><a href="${APP_CONFIG.appUrl}/employer/billing">Download GST Invoice PDF</a></p>`,
         }).catch(() => undefined);
       }
     }
@@ -886,7 +894,7 @@ export async function sbSubmitVerification(input: {
       to: adminEmail,
       stream: "transactional",
       subject: `Verification submitted: ${company.name} (${input.method})`,
-      html: `<p><strong>${company.name}</strong> submitted <code>${input.method}</code> (PoC: ${validation.isProofOfControl}).</p><p><a href="${APP_CONFIG.appUrl}/admin">Review in Admin Console</a></p>`,
+      html: `<p><strong>${escapeHtml(company.name)}</strong> submitted <code>${escapeHtml(input.method)}</code> (PoC: ${validation.isProofOfControl}).</p><p><a href="${APP_CONFIG.appUrl}/admin">Review in Admin Console</a></p>`,
     }).catch(() => undefined);
   }
 
@@ -1277,6 +1285,45 @@ export async function sbToggleImportSource(sourceId: string, active: boolean) {
     .maybeSingle();
   if (error || !data) return null;
   return data as unknown as JobSourceRecord;
+}
+
+export async function sbCreateImportSource(input: {
+  sourceType: "greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "keka" | "schema_org";
+  companyName: string;
+  boardToken: string | null;
+  feedUrl: string | null;
+}): Promise<{ ok: true; source: JobSourceRecord } | { ok: false; error: string }> {
+  const db = requireAdminDb();
+  const { data, error } = await db
+    .from("job_sources")
+    .insert({
+      source_type: input.sourceType,
+      company_name: input.companyName,
+      board_token: input.boardToken,
+      feed_url: input.feedUrl,
+      country_filter: "IN",
+      active: true,
+      robots_ok: true,
+      consecutive_failures: 0,
+      last_status: "pending",
+    })
+    .select("*")
+    .single();
+  if (error || !data) {
+    if (error?.code === "23505") {
+      return { ok: false, error: "An ATS source with that adapter and token/URL already exists." };
+    }
+    return { ok: false, error: error?.message || "Failed to add ATS source." };
+  }
+  return {
+    ok: true,
+    source: {
+      ...(data as unknown as JobSourceRecord),
+      last_fetched: 0,
+      last_inserted: 0,
+      last_expired: 0,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

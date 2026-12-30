@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { APP_CONFIG, isSupabaseConfigured } from "@/lib/config";
 import { sendEmail } from "@/lib/email";
+import { escapeHtml } from "@/lib/html";
 import { normalizeCity } from "@/lib/normalize";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -61,8 +62,9 @@ async function runAlertDigest(req: Request) {
     const unsubscribeUrl = `${APP_CONFIG.appUrl}/api/alerts/unsubscribe?token=${encodeURIComponent(alert.unsubscribe_token)}`;
     const listHtml = matches
       .map((m) => {
-        const cname = (m.company as unknown as { name?: string } | null)?.name || "Employer";
-        return `<li><a href="${APP_CONFIG.appUrl}/jobs/${m.slug}">${m.title}</a> — ${cname} (${m.primary_city})</li>`;
+        const cname = escapeHtml((m.company as unknown as { name?: string } | null)?.name || "Employer");
+        const safeSlug = encodeURIComponent(String(m.slug));
+        return `<li><a href="${APP_CONFIG.appUrl}/jobs/${safeSlug}">${escapeHtml(String(m.title))}</a> — ${cname} (${escapeHtml(String(m.primary_city))})</li>`;
       })
       .join("");
 
@@ -71,7 +73,7 @@ async function runAlertDigest(req: Request) {
       stream: "alerts",
       unsubscribeUrl,
       subject: `${matches.length} fresh India job${matches.length === 1 ? "" : "s"} matching your alert`,
-      html: `<p>Hi ${profile.full_name || "there"},</p><p>Fresh verified roles matching your alert:</p><ul>${listHtml}</ul><p style="font-size:12px;color:#64748b"><a href="${unsubscribeUrl}">Unsubscribe from this alert</a></p>`,
+      html: `<p>Hi ${escapeHtml(profile.full_name || "there")},</p><p>Fresh verified roles matching your alert:</p><ul>${listHtml}</ul><p style="font-size:12px;color:#64748b"><a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe from this alert</a></p>`,
     });
 
     if (emailRes.sent) {

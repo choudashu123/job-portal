@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Ban, Check, CheckCircle2, Eye, Flag, Pause, Play, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { Ban, Check, CheckCircle2, Eye, Flag, Pause, Play, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { AdminBillingAudit, type AdminBillingAuditData } from "@/components/AdminBillingAudit";
 import { CompanyAvatar } from "@/components/CompanyAvatar";
 import type { CompanyRecord, CompanyVerificationRecord, JobRecord, JobSourceRecord, ReportRecord } from "@/lib/types";
@@ -45,6 +45,11 @@ export function AdminQueueClient({
   const [rejectChoice, setRejectChoice] = useState<Record<string, string>>({});
   const [rejectOther, setRejectOther] = useState<Record<string, string>>({});
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [srcType, setSrcType] = useState<"greenhouse" | "lever" | "ashby" | "workable" | "smartrecruiters" | "keka" | "schema_org">("greenhouse");
+  const [srcCompany, setSrcCompany] = useState("");
+  const [srcToken, setSrcToken] = useState("");
+  const [srcFeedUrl, setSrcFeedUrl] = useState("");
+  const [addingSource, setAddingSource] = useState(false);
 
   function resolvedRejectReason(jobId: string): string {
     const choice = rejectChoice[jobId] || "";
@@ -132,6 +137,33 @@ export function AdminQueueClient({
       kind: res.ok ? "ok" : "err",
       text: res.ok ? `Source ${id} ${active ? "enabled" : "paused"}.` : "Update failed.",
     });
+    router.refresh();
+  }
+
+  async function addSource(e: React.FormEvent) {
+    e.preventDefault();
+    setAddingSource(true);
+    const needsUrl = srcType === "keka" || srcType === "schema_org";
+    const res = await fetch("/api/admin/sources", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sourceType: srcType,
+        companyName: srcCompany,
+        boardToken: needsUrl ? null : srcToken,
+        feedUrl: needsUrl ? srcFeedUrl : null,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setAddingSource(false);
+    if (!res.ok) {
+      setToast({ kind: "err", text: data.error || "Could not add ATS source." });
+      return;
+    }
+    setSrcCompany("");
+    setSrcToken("");
+    setSrcFeedUrl("");
+    setToast({ kind: "ok", text: `Added ${srcType} source for "${srcCompany.trim()}".` });
     router.refresh();
   }
 
@@ -574,12 +606,85 @@ export function AdminQueueClient({
 
       {show("sources") && (
         <section className="space-y-3">
-          <h2 id="src-queue-cap" className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            ATS import sources
-            <span className="rounded-full bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 text-xs font-semibold tabular-nums">
-              {sources.length}
-            </span>
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="src-queue-cap" className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+              ATS import sources
+              <span className="rounded-full bg-slate-100 border border-slate-200 text-slate-700 px-2 py-0.5 text-xs font-semibold tabular-nums">
+                {sources.length}
+              </span>
+            </h2>
+          </div>
+
+          <form onSubmit={addSource} className="surface-card p-4 grid grid-cols-1 sm:grid-cols-[160px_1fr_1fr_auto] gap-3 items-end">
+            <div>
+              <label htmlFor="new-src-type" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Adapter
+              </label>
+              <select
+                id="new-src-type"
+                value={srcType}
+                onChange={(e) => setSrcType(e.target.value as typeof srcType)}
+                className="field-input !py-1.5 !text-xs"
+              >
+                <option value="greenhouse">Greenhouse</option>
+                <option value="lever">Lever</option>
+                <option value="ashby">Ashby</option>
+                <option value="workable">Workable</option>
+                <option value="smartrecruiters">SmartRecruiters</option>
+                <option value="keka">Keka (HTTPS URL)</option>
+                <option value="schema_org">schema.org (HTTPS URL)</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="new-src-company" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                Company name
+              </label>
+              <input
+                id="new-src-company"
+                required
+                minLength={2}
+                value={srcCompany}
+                onChange={(e) => setSrcCompany(e.target.value)}
+                placeholder="e.g. Razorpay"
+                className="field-input !py-1.5 !text-xs"
+              />
+            </div>
+            {srcType === "keka" || srcType === "schema_org" ? (
+              <div>
+                <label htmlFor="new-src-url" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Public HTTPS feed URL
+                </label>
+                <input
+                  id="new-src-url"
+                  type="url"
+                  required
+                  value={srcFeedUrl}
+                  onChange={(e) => setSrcFeedUrl(e.target.value)}
+                  placeholder="https://company.keka.com/careers/..."
+                  className="field-input !py-1.5 !text-xs font-mono"
+                />
+              </div>
+            ) : (
+              <div>
+                <label htmlFor="new-src-token" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Board token
+                </label>
+                <input
+                  id="new-src-token"
+                  required
+                  minLength={2}
+                  value={srcToken}
+                  onChange={(e) => setSrcToken(e.target.value)}
+                  placeholder="e.g. razorpay"
+                  className="field-input !py-1.5 !text-xs font-mono"
+                />
+              </div>
+            )}
+            <button type="submit" disabled={addingSource} className="btn-primary !py-1.5 !px-3 !text-xs whitespace-nowrap">
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              {addingSource ? "Adding…" : "Add source"}
+            </button>
+          </form>
           <div tabIndex={0} role="region" aria-labelledby="src-queue-cap" className="table-wrapper">
             <table className="responsive-table">
               <thead>

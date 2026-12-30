@@ -68,7 +68,15 @@ def validate_public_https_url(url: str, resolve_dns: bool = True) -> str:
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, max_redirects: int = MAX_REDIRECTS) -> None:
+        super().__init__()
+        self._max_redirects = max_redirects
+        self._hops = 0
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._hops += 1
+        if self._hops > self._max_redirects:
+            raise ValueError(f"Exceeded max redirect limit ({self._max_redirects})")
         absolute = urllib.parse.urljoin(req.full_url, newurl)
         validate_public_https_url(absolute, resolve_dns=True)
         return super().redirect_request(req, fp, code, msg, headers, absolute)
@@ -76,26 +84,12 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def fetch_url_text(url: str, timeout_s: float = 15.0) -> str:
     safe_url = validate_public_https_url(url, resolve_dns=True)
-    opener = urllib.request.build_opener(_SafeRedirectHandler())
+    opener = urllib.request.build_opener(_SafeRedirectHandler(max_redirects=MAX_REDIRECTS))
     req = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT, "Accept": "application/json,text/html"})
 
-    current_hops = 0
-    while True:
-        try:
-            with opener.open(req, timeout=timeout_s) as resp:
-                data = resp.read(MAX_BYTES + 1)
-                if len(data) > MAX_BYTES:
-                    raise ValueError(f"Response exceeded {MAX_BYTES} byte limit")
-                charset = resp.headers.get_content_charset() or "utf-8"
-                return data.decode(charset, errors="replace")
-        except urllib.error.HTTPError as err:
-            if err.code in (301, 302, 303, 307, 308) and current_hops < MAX_REDIRECTS:
-                current_hops += 1
-                location = err.headers.get("Location")
-                if not location:
-                    raise
-                safe_next = validate_public_https_url(urllib.parse.urljoin(safe_url, location), resolve_dns=True)
-                req = urllib.request.Request(safe_next, headers=req.headers)
-                safe_url = safe_next
-                continue
-            raise
+    with opener.open(req, timeout=timeout_s) as resp:
+        data = resp.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError(f"Response exceeded {MAX_BYTES} byte limit")
+        charset = resp.headers.get_content_charset() or "utf-8"
+        return data.decode(charset, errors="replace")
